@@ -75,10 +75,15 @@
 						}
 					],
 					"request": {
-						"auth": { "type": "noauth" },
+						"auth": {
+							"type": "noauth"
+						},
 						"method": "POST",
 						"header": [
-							{ "key": "Content-Type", "value": "application/json" }
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
 						],
 						"body": {
 							"mode": "raw",
@@ -86,8 +91,14 @@
 						},
 						"url": {
 							"raw": "{{baseUrl}}/api/auth/login",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "auth", "login"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"auth",
+								"login"
+							]
 						}
 					}
 				},
@@ -113,10 +124,15 @@
 						}
 					],
 					"request": {
-						"auth": { "type": "noauth" },
+						"auth": {
+							"type": "noauth"
+						},
 						"method": "POST",
 						"header": [
-							{ "key": "Content-Type", "value": "application/json" }
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
 						],
 						"body": {
 							"mode": "raw",
@@ -124,8 +140,14 @@
 						},
 						"url": {
 							"raw": "{{baseUrl}}/api/auth/login",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "auth", "login"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"auth",
+								"login"
+							]
 						}
 					}
 				},
@@ -148,10 +170,15 @@
 						}
 					],
 					"request": {
-						"auth": { "type": "noauth" },
+						"auth": {
+							"type": "noauth"
+						},
 						"method": "POST",
 						"header": [
-							{ "key": "Content-Type", "value": "application/json" }
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
 						],
 						"body": {
 							"mode": "raw",
@@ -159,8 +186,14 @@
 						},
 						"url": {
 							"raw": "{{baseUrl}}/api/auth/login",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "auth", "login"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"auth",
+								"login"
+							]
 						}
 					}
 				},
@@ -185,10 +218,15 @@
 						}
 					],
 					"request": {
-						"auth": { "type": "noauth" },
+						"auth": {
+							"type": "noauth"
+						},
 						"method": "POST",
 						"header": [
-							{ "key": "Content-Type", "value": "application/json" }
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
 						],
 						"body": {
 							"mode": "raw",
@@ -196,8 +234,14 @@
 						},
 						"url": {
 							"raw": "{{baseUrl}}/api/auth/refresh",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "auth", "refresh"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"auth",
+								"refresh"
+							]
 						}
 					}
 				}
@@ -233,8 +277,14 @@
 						"method": "GET",
 						"url": {
 							"raw": "{{baseUrl}}/api/users/me",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "users", "me"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"users",
+								"me"
+							]
 						}
 					}
 				},
@@ -257,10 +307,20 @@
 						"method": "GET",
 						"url": {
 							"raw": "{{baseUrl}}/api/users/{{userId}}/calls?limit=20",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "users", "{{userId}}", "calls"],
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"users",
+								"{{userId}}",
+								"calls"
+							],
 							"query": [
-								{ "key": "limit", "value": "20" }
+								{
+									"key": "limit",
+									"value": "20"
+								}
 							]
 						}
 					}
@@ -292,16 +352,26 @@
 					"request": {
 						"method": "POST",
 						"header": [
-							{ "key": "Content-Type", "value": "application/json" }
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
 						],
 						"body": {
 							"mode": "raw",
-							"raw": "{\n    \"apartmentNumber\": \"5\",\n    \"callType\": \"DOORBELL\"\n}"
+							"raw": "{\n    \"apartmentNumber\": \"5\"\n}"
 						},
 						"url": {
 							"raw": "{{baseUrl}}/api/devices/{{deviceId}}/start-call",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "devices", "{{deviceId}}", "start-call"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"devices",
+								"{{deviceId}}",
+								"start-call"
+							]
 						}
 					}
 				},
@@ -327,16 +397,26 @@
 					"request": {
 						"method": "POST",
 						"header": [
-							{ "key": "Content-Type", "value": "application/json" }
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
 						],
 						"body": {
 							"mode": "raw",
-							"raw": "{\n    \"userId\": \"{{userId}}\",\n    \"reason\": \"Postman test — open door\"\n}"
+							"raw": "{\n    \"reason\": \"Postman test — open door\"\n}"
 						},
 						"url": {
 							"raw": "{{baseUrl}}/api/devices/{{deviceId}}/open-door",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "devices", "{{deviceId}}", "open-door"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"devices",
+								"{{deviceId}}",
+								"open-door"
+							]
 						}
 					}
 				}
@@ -364,8 +444,15 @@
 						"method": "GET",
 						"url": {
 							"raw": "{{baseUrl}}/api/buildings/{{buildingId}}/contacts",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "buildings", "{{buildingId}}", "contacts"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"buildings",
+								"{{buildingId}}",
+								"contacts"
+							]
 						}
 					}
 				},
@@ -391,16 +478,26 @@
 					"request": {
 						"method": "POST",
 						"header": [
-							{ "key": "Content-Type", "value": "application/json" }
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
 						],
 						"body": {
 							"mode": "raw",
-							"raw": "{\n    \"userId\": \"{{userId}}\",\n    \"location\": \"Main Entrance\"\n}"
+							"raw": "{\n    \"location\": \"Main Entrance\"\n}"
 						},
 						"url": {
 							"raw": "{{baseUrl}}/api/buildings/{{buildingId}}/panic",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "buildings", "{{buildingId}}", "panic"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"buildings",
+								"{{buildingId}}",
+								"panic"
+							]
 						}
 					}
 				},
@@ -423,8 +520,15 @@
 						"method": "GET",
 						"url": {
 							"raw": "{{baseUrl}}/api/buildings/{{buildingId}}/announcements",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "buildings", "{{buildingId}}", "announcements"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"buildings",
+								"{{buildingId}}",
+								"announcements"
+							]
 						}
 					}
 				},
@@ -450,7 +554,10 @@
 					"request": {
 						"method": "POST",
 						"header": [
-							{ "key": "Content-Type", "value": "application/json" }
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
 						],
 						"body": {
 							"mode": "raw",
@@ -458,8 +565,15 @@
 						},
 						"url": {
 							"raw": "{{baseUrl}}/api/buildings/{{buildingId}}/announcements",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "buildings", "{{buildingId}}", "announcements"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"buildings",
+								"{{buildingId}}",
+								"announcements"
+							]
 						}
 					}
 				}
@@ -484,36 +598,19 @@
 						}
 					],
 					"request": {
-						"auth": { "type": "noauth" },
+						"auth": {
+							"type": "noauth"
+						},
 						"method": "GET",
 						"url": {
 							"raw": "{{baseUrl}}/actuator/health",
-							"host": ["{{baseUrl}}"],
-							"path": ["actuator", "health"]
-						}
-					}
-				},
-				{
-					"name": "Actuator Info",
-					"request": {
-						"auth": { "type": "noauth" },
-						"method": "GET",
-						"url": {
-							"raw": "{{baseUrl}}/actuator/info",
-							"host": ["{{baseUrl}}"],
-							"path": ["actuator", "info"]
-						}
-					}
-				},
-				{
-					"name": "Actuator Metrics",
-					"request": {
-						"auth": { "type": "noauth" },
-						"method": "GET",
-						"url": {
-							"raw": "{{baseUrl}}/actuator/metrics",
-							"host": ["{{baseUrl}}"],
-							"path": ["actuator", "metrics"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"actuator",
+								"health"
+							]
 						}
 					}
 				}
@@ -526,12 +623,19 @@
 				{
 					"name": "⚠️ WS — Read Description (not executable)",
 					"request": {
-						"auth": { "type": "noauth" },
+						"auth": {
+							"type": "noauth"
+						},
 						"method": "GET",
 						"url": {
 							"raw": "{{baseUrl}}/ws/device",
-							"host": ["{{baseUrl}}"],
-							"path": ["ws", "device"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"ws",
+								"device"
+							]
 						},
 						"description": "This is a WebSocket endpoint. Open Postman's WebSocket tab or use http://localhost:8080/demo.html to test.\n\n**Messages to send:**\n```json\n// 1. Register device\n{\"type\":\"REGISTER\",\"payload\":{\"deviceId\":\"PANEL_A_001\",\"hwInfo\":\"Postman Test\"}}\n\n// 2. Press doorbell\n{\"type\":\"BUTTON_PRESS\",\"payload\":{\"deviceId\":\"PANEL_A_001\",\"apartmentNumber\":\"5\"}}\n\n// 3. Heartbeat\n{\"type\":\"HEARTBEAT\",\"payload\":{\"deviceId\":\"PANEL_A_001\"}}\n\n// 4. Acknowledge door open\n{\"type\":\"OPEN_DOOR_ACK\",\"payload\":{\"deviceId\":\"PANEL_A_001\",\"actionId\":\"<from OPEN_DOOR msg>\",\"ok\":true}}\n```"
 					}
@@ -562,10 +666,15 @@
 						}
 					],
 					"request": {
-						"auth": { "type": "noauth" },
+						"auth": {
+							"type": "noauth"
+						},
 						"method": "POST",
 						"header": [
-							{ "key": "Content-Type", "value": "application/json" }
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
 						],
 						"body": {
 							"mode": "raw",
@@ -573,8 +682,14 @@
 						},
 						"url": {
 							"raw": "{{baseUrl}}/api/auth/login",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "auth", "login"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"auth",
+								"login"
+							]
 						}
 					}
 				},
@@ -599,8 +714,14 @@
 						"method": "GET",
 						"url": {
 							"raw": "{{baseUrl}}/api/users/me",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "users", "me"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"users",
+								"me"
+							]
 						}
 					}
 				},
@@ -623,16 +744,26 @@
 					"request": {
 						"method": "POST",
 						"header": [
-							{ "key": "Content-Type", "value": "application/json" }
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
 						],
 						"body": {
 							"mode": "raw",
-							"raw": "{\"apartmentNumber\":\"5\",\"callType\":\"DOORBELL\"}"
+							"raw": "{\n    \"apartmentNumber\": \"5\"\n}"
 						},
 						"url": {
 							"raw": "{{baseUrl}}/api/devices/{{deviceId}}/start-call",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "devices", "{{deviceId}}", "start-call"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"devices",
+								"{{deviceId}}",
+								"start-call"
+							]
 						}
 					}
 				},
@@ -655,16 +786,26 @@
 					"request": {
 						"method": "POST",
 						"header": [
-							{ "key": "Content-Type", "value": "application/json" }
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
 						],
 						"body": {
 							"mode": "raw",
-							"raw": "{\"userId\":\"{{userId}}\",\"reason\":\"E2E test\"}"
+							"raw": "{\n    \"reason\": \"E2E test\"\n}"
 						},
 						"url": {
 							"raw": "{{baseUrl}}/api/devices/{{deviceId}}/open-door",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "devices", "{{deviceId}}", "open-door"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"devices",
+								"{{deviceId}}",
+								"open-door"
+							]
 						}
 					}
 				},
@@ -689,8 +830,15 @@
 						"method": "GET",
 						"url": {
 							"raw": "{{baseUrl}}/api/buildings/{{buildingId}}/contacts",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "buildings", "{{buildingId}}", "contacts"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"buildings",
+								"{{buildingId}}",
+								"contacts"
+							]
 						}
 					}
 				},
@@ -712,7 +860,10 @@
 					"request": {
 						"method": "POST",
 						"header": [
-							{ "key": "Content-Type", "value": "application/json" }
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
 						],
 						"body": {
 							"mode": "raw",
@@ -720,8 +871,15 @@
 						},
 						"url": {
 							"raw": "{{baseUrl}}/api/buildings/{{buildingId}}/announcements",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "buildings", "{{buildingId}}", "announcements"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"buildings",
+								"{{buildingId}}",
+								"announcements"
+							]
 						}
 					}
 				},
@@ -747,8 +905,15 @@
 						"method": "GET",
 						"url": {
 							"raw": "{{baseUrl}}/api/buildings/{{buildingId}}/announcements",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "buildings", "{{buildingId}}", "announcements"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"buildings",
+								"{{buildingId}}",
+								"announcements"
+							]
 						}
 					}
 				},
@@ -772,10 +937,20 @@
 						"method": "GET",
 						"url": {
 							"raw": "{{baseUrl}}/api/users/{{userId}}/calls?limit=10",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "users", "{{userId}}", "calls"],
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"users",
+								"{{userId}}",
+								"calls"
+							],
 							"query": [
-								{ "key": "limit", "value": "10" }
+								{
+									"key": "limit",
+									"value": "10"
+								}
 							]
 						}
 					}
@@ -799,16 +974,26 @@
 					"request": {
 						"method": "POST",
 						"header": [
-							{ "key": "Content-Type", "value": "application/json" }
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
 						],
 						"body": {
 							"mode": "raw",
-							"raw": "{\"userId\":\"{{userId}}\",\"location\":\"Lobby\"}"
+							"raw": "{\n    \"location\": \"Lobby\"\n}"
 						},
 						"url": {
 							"raw": "{{baseUrl}}/api/buildings/{{buildingId}}/panic",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "buildings", "{{buildingId}}", "panic"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"buildings",
+								"{{buildingId}}",
+								"panic"
+							]
 						}
 					}
 				},
@@ -829,12 +1014,19 @@
 						}
 					],
 					"request": {
-						"auth": { "type": "noauth" },
+						"auth": {
+							"type": "noauth"
+						},
 						"method": "GET",
 						"url": {
 							"raw": "{{baseUrl}}/actuator/health",
-							"host": ["{{baseUrl}}"],
-							"path": ["actuator", "health"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"actuator",
+								"health"
+							]
 						}
 					}
 				}
