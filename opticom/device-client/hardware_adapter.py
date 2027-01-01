@@ -1,126 +1,72 @@
-"""
-Hardware Adapter — Abstraction layer for device I/O.
-
-SimulatorAdapter: Console-based simulation for PC development.
-RaspberryPiAdapter: GPIO-based I/O for Raspberry Pi deployment.
-"""
-
+"""Door relay, button and light: simulated on a PC, or on a Raspberry Pi."""
 import logging
 import time
 
 log = logging.getLogger("hardware")
+RELAY_SECONDS = 3
 
 
 class SimulatorAdapter:
-    """PC development adapter — simulates hardware via console output."""
+    """Shows in the log what the hardware would do."""
 
-    def get_hw_info(self) -> str:
-        return "Simulator/PC"
+    name = "Simulator/PC"
 
-    def press_button(self):
-        log.info("🔘 [SIMULATOR] Button pressed (simulated)")
+    def __init__(self, relay_seconds=RELAY_SECONDS):
+        self.relay_seconds = relay_seconds
 
-    def open_relay(self) -> bool:
-        log.info("🔓 [SIMULATOR] Door relay OPENED for 3 seconds (simulated)")
-        time.sleep(0.5)  # Simulate relay timing
-        log.info("🔒 [SIMULATOR] Door relay CLOSED (simulated)")
+    def on_button(self, callback):
+        """There is no button. The keyboard of the PC replaces it."""
+
+    def open_door(self):
+        """Hold the door open for a moment. Returns True when that worked."""
+        log.info("[simulated] Door relay ON")
+        time.sleep(self.relay_seconds)
+        log.info("[simulated] Door relay OFF")
         return True
 
-    def start_camera(self):
-        log.info("📷 [SIMULATOR] Camera stream started (simulated)")
-
-    def stop_camera(self):
-        log.info("📷 [SIMULATOR] Camera stream stopped (simulated)")
-
     def cleanup(self):
-        log.info("[SIMULATOR] Cleanup complete")
+        pass
 
 
 class RaspberryPiAdapter:
-    """
-    Raspberry Pi GPIO adapter.
-    
-    Wiring (default):
-        - Button input:  GPIO 17 (BCM) with pull-up resistor
-        - Relay output:  GPIO 27 (BCM) — active HIGH
-        - LED indicator: GPIO 22 (BCM)
-    """
+    """Wiring (BCM numbers): button 17 to ground, relay 27 (on = high), light 22."""
 
-    BUTTON_PIN = 17
-    RELAY_PIN = 27
-    LED_PIN = 22
-    RELAY_OPEN_DURATION = 3  # seconds
+    name = "RaspberryPi/GPIO"
+    BUTTON, RELAY, LED = 17, 27, 22
 
-    def __init__(self):
+    def __init__(self, relay_seconds=RELAY_SECONDS):
+        import RPi.GPIO as GPIO  # from rpi-lgpio, see requirements-pi.txt
+
+        self.gpio, self.relay_seconds = GPIO, relay_seconds
+        GPIO.setmode(GPIO.BCM)
+        GPIO.setup(self.BUTTON, GPIO.IN, pull_up_down=GPIO.PUD_UP)
+        GPIO.setup([self.RELAY, self.LED], GPIO.OUT, initial=GPIO.LOW)
+
+    def on_button(self, callback):
+        """callback() runs on another thread for every press."""
+        self.gpio.add_event_detect(
+            self.BUTTON, self.gpio.FALLING, callback=lambda _: callback(), bouncetime=300)
+
+    def open_door(self):
         try:
-            import RPi.GPIO as GPIO
-            self.GPIO = GPIO
-            self.GPIO.setmode(GPIO.BCM)
-            self.GPIO.setwarnings(False)
-
-            # Setup pins
-            self.GPIO.setup(self.BUTTON_PIN, GPIO.IN, pull_up_down=GPIO.PUD_UP)
-            self.GPIO.setup(self.RELAY_PIN, GPIO.OUT, initial=GPIO.LOW)
-            self.GPIO.setup(self.LED_PIN, GPIO.OUT, initial=GPIO.LOW)
-
-            log.info("Raspberry Pi GPIO initialized")
-        except ImportError:
-            log.error("RPi.GPIO not available. Are you on a Raspberry Pi?")
-            raise
-
-    def get_hw_info(self) -> str:
-        return "RaspberryPi/GPIO"
-
-    def press_button(self):
-        """Physical button press detected via GPIO interrupt."""
-        log.info("🔘 [GPIO] Physical button pressed")
-        self.GPIO.output(self.LED_PIN, self.GPIO.HIGH)
-        time.sleep(0.1)
-        self.GPIO.output(self.LED_PIN, self.GPIO.LOW)
-
-    def open_relay(self) -> bool:
-        """Activate door strike relay for configured duration."""
-        try:
-            log.info(f"🔓 [GPIO] Opening relay for {self.RELAY_OPEN_DURATION}s")
-            self.GPIO.output(self.RELAY_PIN, self.GPIO.HIGH)
-            self.GPIO.output(self.LED_PIN, self.GPIO.HIGH)
-            time.sleep(self.RELAY_OPEN_DURATION)
-            self.GPIO.output(self.RELAY_PIN, self.GPIO.LOW)
-            self.GPIO.output(self.LED_PIN, self.GPIO.LOW)
-            log.info("🔒 [GPIO] Relay closed")
+            self.gpio.output([self.RELAY, self.LED], self.gpio.HIGH)
+            time.sleep(self.relay_seconds)
             return True
-        except Exception as e:
-            log.error(f"Relay error: {e}")
+        except Exception:
+            log.exception("The door relay failed")
             return False
-
-    def start_camera(self):
-        log.info("📷 [GPIO] Camera would start here (PiCamera2 integration)")
-
-    def stop_camera(self):
-        log.info("📷 [GPIO] Camera would stop here")
-
-    def setup_button_callback(self, callback):
-        """Register a callback for physical button press events."""
-        self.GPIO.add_event_detect(
-            self.BUTTON_PIN,
-            self.GPIO.FALLING,
-            callback=callback,
-            bouncetime=300
-        )
-        log.info("Button callback registered on GPIO 17")
+        finally:
+            # Whatever happens, the door must not stay open.
+            self.gpio.output([self.RELAY, self.LED], self.gpio.LOW)
 
     def cleanup(self):
-        """Release GPIO resources."""
-        try:
-            self.GPIO.cleanup()
-            log.info("[GPIO] Cleanup complete")
-        except Exception:
-            pass
+        self.gpio.output([self.RELAY, self.LED], self.gpio.LOW)
+        self.gpio.cleanup()
 
 
-def get_adapter(mode: str):
-    """Factory function to get the appropriate hardware adapter."""
-    if mode == "pi" or mode == "raspberry":
+def get_adapter(mode):
+    if mode == "pi":
         return RaspberryPiAdapter()
-    else:
+    if mode == "simulator":
         return SimulatorAdapter()
+    raise ValueError(f"Unknown mode '{mode}'. Use simulator or pi.")

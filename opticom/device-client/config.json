@@ -1,7 +1,6 @@
 {
-    "deviceId": "PANEL_A_001",
-    "backendWsUrl": "ws://localhost:8080/ws/device",
+    "device_id": "PANEL_A_001",
+    "backend_url": "ws://localhost:8080/ws/device",
     "mode": "simulator",
-    "heartbeatInterval": 30,
-    "reconnectDelay": 5
+    "apartment": "5"
 }
