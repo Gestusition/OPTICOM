@@ -29,7 +29,7 @@ class AuthController(
     private val passwordEncoder: PasswordEncoder
 ) {
     // Checked for unknown names too, so that the answer takes equally long.
-    private val noPassword = passwordEncoder.encode(UUID.randomUUID().toString())
+    private val noPassword = passwordEncoder.encode(UUID.randomUUID().toString())!!
 
     @PostMapping("/login")
     fun login(@RequestBody request: LoginRequest): AuthResponse {

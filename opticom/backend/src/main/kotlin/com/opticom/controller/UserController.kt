@@ -63,7 +63,7 @@ class UserController(
         val saved = users.save(
             User(
                 username = request.username,
-                passwordHash = passwordEncoder.encode(request.password),
+                passwordHash = passwordEncoder.encode(request.password)!!,
                 fullName = request.fullName?.take(200),
                 role = "RESIDENT",
                 building = admin.building,

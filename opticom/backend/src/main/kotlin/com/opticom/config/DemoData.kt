@@ -22,7 +22,7 @@ class DemoData(
 
     private val log = LoggerFactory.getLogger(DemoData::class.java)
 
-    override fun run(vararg args: String?) {
+    override fun run(vararg args: String) {
         if (userRepository.count() > 0) {
             log.info("Database already seeded, skipping")
             return
@@ -55,7 +55,7 @@ class DemoData(
         // Create users
         userRepository.save(User(
             username = "admin",
-            passwordHash = passwordEncoder.encode("admin123"),
+            passwordHash = passwordEncoder.encode("admin123")!!,
             fullName = "Administrator",
             role = "ADMIN",
             building = building,
@@ -66,7 +66,7 @@ class DemoData(
 
         userRepository.save(User(
             username = "resident1",
-            passwordHash = passwordEncoder.encode("password123"),
+            passwordHash = passwordEncoder.encode("password123")!!,
             fullName = "Ahmet Yılmaz",
             role = "RESIDENT",
             building = building,
@@ -77,7 +77,7 @@ class DemoData(
 
         userRepository.save(User(
             username = "resident2",
-            passwordHash = passwordEncoder.encode("password123"),
+            passwordHash = passwordEncoder.encode("password123")!!,
             fullName = "Fatma Kaya",
             role = "RESIDENT",
             building = building,

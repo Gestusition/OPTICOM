@@ -1,7 +1,5 @@
 package com.opticom
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.opticom.auth.JwtTokenProvider
 import com.opticom.config.FirstAdmin
 import com.opticom.model.Building
@@ -20,12 +18,14 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.test.context.SpringBootTest
-import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.data.domain.PageRequest
 import org.springframework.mock.env.MockEnvironment
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.test.context.ActiveProfiles
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -41,7 +41,7 @@ import java.util.concurrent.TimeUnit
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
 class ApiTest {
-    @LocalServerPort
+    @Value("\${local.server.port}")
     private var port = 0
 
     @Autowired
@@ -63,7 +63,7 @@ class ApiTest {
     private val panels = mutableListOf<Panel>()
 
     private inner class Person(val name: String, val id: UUID, val building: UUID) {
-        val token: String = login(name).path("accessToken").asText()
+        val token: String = login(name).path("accessToken").asString("")
     }
 
     private lateinit var admin: Person
@@ -82,7 +82,7 @@ class ApiTest {
         panelId = "P-" + UUID.randomUUID()
         val created = call("POST", "/api/devices", admin, mapOf("deviceId" to panelId, "name" to "Door"))
         assertEquals(201, created.status)
-        panelToken = created.body.path("token").asText()
+        panelToken = created.body.path("token").asString("")
     }
 
     @AfterEach
@@ -92,7 +92,7 @@ class ApiTest {
         val name = role.lowercase() + "-" + UUID.randomUUID()
         val saved = users.save(
             User(
-                username = name, passwordHash = passwords.encode(PASSWORD), role = role,
+                username = name, passwordHash = passwords.encode(PASSWORD)!!, role = role,
                 building = building, apartmentNumber = apartment
             )
         )
@@ -158,7 +158,7 @@ class ApiTest {
         fun next(type: String): JsonNode {
             val message = received.poll(5, TimeUnit.SECONDS)
             assertNotNull(message, "no $type")
-            assertEquals(type, message!!.path("type").asText())
+            assertEquals(type, message!!.path("type").asString(""))
             return message.path("payload")
         }
 
@@ -169,7 +169,7 @@ class ApiTest {
     private fun openDoor(who: Person?) = call("POST", "/api/devices/$panelId/open-door", who, mapOf("reason" to "test"))
 
     private fun result(logId: String): String =
-        call("GET", "/api/devices/$panelId/open-door/$logId", resident).body.path("status").asText()
+        call("GET", "/api/devices/$panelId/open-door/$logId", resident).body.path("status").asString("")
 
     private fun eventually(check: () -> Boolean) {
         val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
@@ -186,10 +186,10 @@ class ApiTest {
         val panel = Panel(panelToken).ready()
         val sent = openDoor(resident)
         assertEquals(202, sent.status)
-        val logId = sent.body.path("logId").asText()
+        val logId = sent.body.path("logId").asString("")
         assertEquals("SENT", result(logId))
         val order = panel.next("OPEN_DOOR")
-        assertEquals(logId, order.path("actionId").asText())
+        assertEquals(logId, order.path("actionId").asString(""))
         panel.send("OPEN_DOOR_ACK", mapOf("actionId" to logId, "ok" to true))
         eventually { result(logId) == "OPENED" }
     }
@@ -197,7 +197,7 @@ class ApiTest {
     @Test
     fun `a failed relay is not reported as open`() {
         val panel = Panel(panelToken).ready()
-        val logId = openDoor(resident).body.path("logId").asText()
+        val logId = openDoor(resident).body.path("logId").asString("")
         panel.next("OPEN_DOOR")
         panel.send("OPEN_DOOR_ACK", mapOf("actionId" to logId, "ok" to false))
         eventually { result(logId) == "FAILED" }
@@ -207,7 +207,7 @@ class ApiTest {
     fun `offline panel is an error and not a success`() {
         val answer = openDoor(resident)
         assertEquals(503, answer.status)
-        assertEquals("OFFLINE", result(answer.body.path("logId").asText()))
+        assertEquals("OFFLINE", result(answer.body.path("logId").asString("")))
     }
 
     @Test
@@ -225,7 +225,7 @@ class ApiTest {
             mapOf("userId" to admin.id.toString())
         )
         assertEquals(503, answer.status)
-        val logId = UUID.fromString(answer.body.path("logId").asText())
+        val logId = UUID.fromString(answer.body.path("logId").asString(""))
         assertEquals(1, logs.findByUserId(resident.id, PageRequest.of(0, 10)).count { it.id == logId })
     }
 
@@ -242,10 +242,10 @@ class ApiTest {
     @Test
     fun `a panel cannot answer for another one`() {
         val other = "P-" + UUID.randomUUID()
-        val otherToken = call("POST", "/api/devices", stranger, mapOf("deviceId" to other)).body.path("token").asText()
+        val otherToken = call("POST", "/api/devices", stranger, mapOf("deviceId" to other)).body.path("token").asString("")
         val panel = Panel(panelToken).ready()
         val intruder = Panel(otherToken, other).ready()
-        val logId = openDoor(resident).body.path("logId").asText()
+        val logId = openDoor(resident).body.path("logId").asString("")
         panel.next("OPEN_DOOR")
         intruder.send("OPEN_DOOR_ACK", mapOf("deviceId" to panelId, "actionId" to logId, "ok" to true))
         intruder.send("BUTTON_PRESS", mapOf("apartmentNumber" to "5"))
@@ -267,7 +267,7 @@ class ApiTest {
     fun `a new token locks the old one out`() {
         val panel = Panel(panelToken).ready()
         assertEquals(403, call("POST", "/api/devices/$panelId/token", resident).status)
-        val token = call("POST", "/api/devices/$panelId/token", admin).body.path("token").asText()
+        val token = call("POST", "/api/devices/$panelId/token", admin).body.path("token").asString("")
         assertEquals(1008, panel.closed.get(5, TimeUnit.SECONDS))
         assertEquals(1008, Panel(panelToken).closed.get(5, TimeUnit.SECONDS))
         Panel(token).ready()
@@ -275,11 +275,11 @@ class ApiTest {
 
     @Test
     fun `list shows the panels of the building and who is online`() {
-        assertFalse(call("GET", "/api/devices", resident).body[0].path("online").asBoolean())
+        assertFalse(call("GET", "/api/devices", resident).body[0].path("online").asBoolean(false))
         Panel(panelToken).ready()
         val list = call("GET", "/api/devices", resident).body
-        assertEquals(panelId, list[0].path("deviceId").asText())
-        assertTrue(list[0].path("online").asBoolean())
+        assertEquals(panelId, list[0].path("deviceId").asString(""))
+        assertTrue(list[0].path("online").asBoolean(false))
         assertEquals(0, call("GET", "/api/devices", stranger).body.size())
     }
 
@@ -290,27 +290,27 @@ class ApiTest {
         val panel = Panel(panelToken).ready()
         call("GET", "/api/live", resident)
         panel.send("BUTTON_PRESS", mapOf("apartmentNumber" to "5"))
-        assertEquals(1, panel.next("CALL_INITIATED").path("notified").asInt())
+        assertEquals(1, panel.next("CALL_INITIATED").path("notified").asInt(-1))
         val ringing = call("GET", "/api/live", resident).body.path("ringing")
         assertEquals(1, ringing.size())
         assertEquals(0, call("GET", "/api/live", admin).body.path("ringing").size())
         assertEquals(0, call("GET", "/api/live", stranger).body.path("ringing").size())
 
-        val path = "/api/calls/${ringing[0].path("id").asText()}"
+        val path = "/api/calls/${ringing[0].path("id").asString("")}"
         assertEquals(404, call("POST", "$path/answer", stranger).status)
         assertEquals(200, call("POST", "$path/answer", resident).status)
         panel.next("CALL_ANSWERED")
         assertEquals(409, call("POST", "$path/reject", resident).status)
         assertEquals(0, call("GET", "/api/live", resident).body.path("ringing").size())
         val history = call("GET", "/api/users/${resident.id}/calls", resident).body
-        assertEquals("ANSWERED", history[0].path("status").asText())
+        assertEquals("ANSWERED", history[0].path("status").asString(""))
     }
 
     @Test
     fun `the panel learns when nobody can see the call`() {
         val panel = Panel(panelToken).ready()
         panel.send("BUTTON_PRESS", mapOf("apartmentNumber" to "5"))
-        assertEquals(0, panel.next("CALL_INITIATED").path("notified").asInt())
+        assertEquals(0, panel.next("CALL_INITIATED").path("notified").asInt(-1))
         panel.send("BUTTON_PRESS", mapOf("apartmentNumber" to "999"))
         panel.next("CALL_FAILED")
     }
@@ -335,10 +335,10 @@ class ApiTest {
     fun `panic says honestly whether somebody saw it`() {
         val path = "/api/buildings/${resident.building}/panic"
         val alone = call("POST", path, resident, mapOf("location" to "Lobby"))
-        assertEquals(0, alone.body.path("notified").asInt())
+        assertEquals(0, alone.body.path("notified").asInt(-1))
         assertTrue(alone.body.has("warning"))
         call("GET", "/api/live", admin)
-        assertEquals(1, call("POST", path, resident).body.path("notified").asInt())
+        assertEquals(1, call("POST", path, resident).body.path("notified").asInt(-1))
         assertEquals(2, call("GET", "/api/live", admin).body.path("alarms").size())
         assertEquals(0, call("GET", "/api/live", resident).body.path("alarms").size())
         assertEquals(404, call("POST", path, stranger).status)
@@ -361,7 +361,7 @@ class ApiTest {
     @Test
     fun `removed user cannot go on with old tokens`() {
         val gone = person("RESIDENT", buildings.findById(admin.building).orElseThrow(), "9")
-        val refresh = login(gone.name).path("refreshToken").asText()
+        val refresh = login(gone.name).path("refreshToken").asString("")
         users.deleteById(gone.id)
         assertEquals(401, call("GET", "/api/devices", gone).status)
         assertEquals(401, request("POST", "/api/auth/refresh", null, mapOf("refreshToken" to refresh)).status)
@@ -370,9 +370,9 @@ class ApiTest {
     @Test
     fun `tokens are not interchangeable`() {
         val answer = login(resident.name)
-        val refresh = answer.path("refreshToken").asText()
+        val refresh = answer.path("refreshToken").asString("")
         assertEquals(401, request("GET", "/api/users/me", refresh, null).status)
-        val access = mapOf("refreshToken" to answer.path("accessToken").asText())
+        val access = mapOf("refreshToken" to answer.path("accessToken").asString(""))
         assertEquals(401, request("POST", "/api/auth/refresh", null, access).status)
         assertEquals(200, request("POST", "/api/auth/refresh", null, mapOf("refreshToken" to refresh)).status)
         assertTrue(login(resident.name, "wrong password").has("error"))
