@@ -1,23 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Opticom">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="8.5 8 48 48" role="img" aria-label="Opticom">
   <!-- One letter O: the left half is a door with its handle, the right half is the sound of a bell. -->
   <defs>
-    <linearGradient id="tile" x1="8" y1="0" x2="56" y2="64" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#4a9dff" />
+    <linearGradient id="blue" x1="12" y1="10" x2="52" y2="54" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#3d95ff" />
       <stop offset=".55" stop-color="#0a6cf7" />
       <stop offset="1" stop-color="#004fd1" />
     </linearGradient>
-    <linearGradient id="door" x1="12" y1="12" x2="30" y2="52" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#fff" />
-      <stop offset="1" stop-color="#dbe9ff" />
-    </linearGradient>
   </defs>
-  <rect width="64" height="64" rx="18" fill="url(#tile)" />
-  <g transform="translate(32 32) scale(1.13) translate(-32.2 -32)">
-    <path d="M28.4 14.7v34.6a17.6 17.6 0 0 1 0-34.6z" fill="url(#door)" stroke="url(#door)" stroke-width="2.8" stroke-linejoin="round" />
-    <circle cx="23.8" cy="32" r="2.3" fill="#0a62ea" />
-    <g fill="none" stroke="#fff" stroke-linecap="round" stroke-width="4.4">
-      <path d="M36 24.2a8.8 8.8 0 0 1 0 15.6" opacity=".72" />
-      <path d="M36 15.2a17.3 17.3 0 0 1 0 33.6" />
-    </g>
+  <path d="M28.2 11.5a1.8 1.8 0 0 1 2.1 1.8v37.4a1.8 1.8 0 0 1-2.1 1.8a20.8 20.8 0 0 1 0-41zM23.6 29.2a2.8 2.8 0 1 0 0 5.6a2.8 2.8 0 1 0 0-5.6z" fill="url(#blue)" fill-rule="evenodd" />
+  <g fill="none" stroke="url(#blue)" stroke-linecap="round" stroke-width="4.8">
+    <path d="M36.6 23.4a9.6 9.6 0 0 1 0 17.2" opacity=".6" />
+    <path d="M36.6 13.9a18.9 18.9 0 0 1 0 36.2" />
   </g>
 </svg>
