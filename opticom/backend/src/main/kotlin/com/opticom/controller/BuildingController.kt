@@ -1,127 +1,123 @@
 package com.opticom.controller
 
+import com.opticom.auth.CurrentUser
 import com.opticom.auth.UserPrincipal
+import com.opticom.config.badRequest
 import com.opticom.model.Announcement
-import com.opticom.model.Building
-import com.opticom.model.User
+import com.opticom.model.Incident
 import com.opticom.repository.AnnouncementRepository
 import com.opticom.repository.BuildingContactRepository
-import com.opticom.repository.BuildingRepository
+import com.opticom.repository.IncidentRepository
 import com.opticom.repository.UserRepository
-import com.opticom.service.NotificationService
+import com.opticom.service.Presence
+import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.*
 import java.util.UUID
 
-data class PanicRequest(val userId: String? = null, val location: String? = null)
+data class PanicRequest(val location: String? = null)
 data class AnnouncementRequest(val title: String, val body: String? = null, val pinned: Boolean = false)
 
 @RestController
-@RequestMapping("/api/buildings")
+@RequestMapping("/api/buildings/{buildingId}")
 class BuildingController(
-    private val buildingRepository: BuildingRepository,
-    private val buildingContactRepository: BuildingContactRepository,
-    private val announcementRepository: AnnouncementRepository,
-    private val userRepository: UserRepository,
-    private val notificationService: NotificationService
+    private val currentUser: CurrentUser,
+    private val contacts: BuildingContactRepository,
+    private val announcements: AnnouncementRepository,
+    private val incidents: IncidentRepository,
+    private val users: UserRepository,
+    private val presence: Presence
 ) {
-    @GetMapping("/{buildingId}/contacts")
-    fun getContacts(
+    private val log = LoggerFactory.getLogger(BuildingController::class.java)
+
+    @GetMapping("/contacts")
+    fun contacts(
         @PathVariable buildingId: UUID,
         @AuthenticationPrincipal principal: UserPrincipal
-    ): ResponseEntity<Any> {
-        val contacts = buildingContactRepository.findByBuildingId(buildingId)
-        return ResponseEntity.ok(contacts.map { c ->
+    ): List<Map<String, Any?>> {
+        currentUser.inBuilding(principal, buildingId)
+        return contacts.findByBuildingId(buildingId).map {
             mapOf(
-                "id" to c.id,
-                "role" to c.role,
-                "displayName" to c.displayName,
-                "phoneNumber" to c.phoneNumber,
-                "voipExtension" to c.voipExtension
-            )
-        })
-    }
-
-    @PostMapping("/{buildingId}/panic")
-    fun panic(
-        @PathVariable buildingId: UUID,
-        @RequestBody request: PanicRequest,
-        @AuthenticationPrincipal principal: UserPrincipal
-    ): ResponseEntity<Any> {
-        val building = buildingRepository.findById(buildingId).orElse(null)
-            ?: return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                .body(mapOf("error" to "Building not found"))
-
-        val incidentId = UUID.randomUUID().toString()
-
-        // Notify security contacts
-        val securityContacts = buildingContactRepository.findByBuildingIdAndRole(buildingId, "SECURITY")
-        securityContacts.forEach { contact ->
-            // In production: trigger SIP call or SMS
-            // For now: log it
-            notificationService.sendPushNotification(
-                pushToken = contact.phoneNumber ?: "",
-                title = "PANIC ALERT",
-                body = "Emergency at ${building.name}",
-                data = mapOf("type" to "PANIC", "incidentId" to incidentId)
+                "id" to it.id,
+                "role" to it.role,
+                "displayName" to it.displayName,
+                "phoneNumber" to it.phoneNumber,
+                "voipExtension" to it.voipExtension
             )
         }
-
-        return ResponseEntity.ok(mapOf(
-            "incidentId" to incidentId,
-            "status" to "REPORTED",
-            "building" to building.name
-        ))
     }
 
-    @GetMapping("/{buildingId}/announcements")
-    fun getAnnouncements(
+    /** Stores the incident. notified tells the truth: 0 means that nobody knows yet. */
+    @PostMapping("/panic")
+    fun panic(
+        @PathVariable buildingId: UUID,
+        @RequestBody(required = false) request: PanicRequest?,
+        @AuthenticationPrincipal principal: UserPrincipal
+    ): ResponseEntity<Map<String, Any?>> {
+        val user = currentUser.inBuilding(principal, buildingId)
+        val incident = incidents.save(
+            Incident(building = user.building, user = user, location = request?.location?.take(200))
+        )
+        // Administrators see it when they have the page open. Nobody else is informed.
+        val notified = users.findByBuildingId(buildingId)
+            .count { it.role == "ADMIN" && it.id != user.id && presence.isWatching(it.id!!) }
+        log.warn("Incident {}: {} administrators were informed", incident.id, notified)
+        val body = mutableMapOf<String, Any?>(
+            "incidentId" to incident.id, "status" to "RECORDED", "notified" to notified
+        )
+        if (notified == 0) body["warning"] = "Nobody was informed. Call security or 112."
+        return ResponseEntity.status(HttpStatus.CREATED).body(body)
+    }
+
+    @GetMapping("/incidents")
+    fun incidents(
         @PathVariable buildingId: UUID,
         @AuthenticationPrincipal principal: UserPrincipal
-    ): ResponseEntity<Any> {
-        val announcements = announcementRepository.findByBuildingIdOrdered(buildingId)
-        return ResponseEntity.ok(announcements.map { a ->
+    ): List<Map<String, Any?>> {
+        currentUser.admin(principal)
+        currentUser.inBuilding(principal, buildingId)
+        return incidents.findTop50ByBuildingIdOrderByCreatedAtDesc(buildingId).map {
             mapOf(
-                "id" to a.id,
-                "title" to a.title,
-                "body" to a.body,
-                "pinned" to a.pinned,
-                "createdAt" to a.createdAt
+                "id" to it.id, "location" to it.location, "createdAt" to it.createdAt,
+                "username" to it.user?.username, "apartmentNumber" to it.user?.apartmentNumber
             )
-        })
+        }
     }
 
-    @PostMapping("/{buildingId}/announcements")
-    fun createAnnouncement(
+    @GetMapping("/announcements")
+    fun announcements(
+        @PathVariable buildingId: UUID,
+        @AuthenticationPrincipal principal: UserPrincipal
+    ): List<Map<String, Any?>> {
+        currentUser.inBuilding(principal, buildingId)
+        return announcements.findByBuildingIdOrdered(buildingId).map {
+            mapOf(
+                "id" to it.id, "title" to it.title, "body" to it.body,
+                "pinned" to it.pinned, "createdAt" to it.createdAt
+            )
+        }
+    }
+
+    @PostMapping("/announcements")
+    fun announce(
         @PathVariable buildingId: UUID,
         @RequestBody request: AnnouncementRequest,
         @AuthenticationPrincipal principal: UserPrincipal
-    ): ResponseEntity<Any> {
-        // Only admin can create announcements
-        if (principal.role != "ADMIN") {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                .body(mapOf("error" to "Only admins can create announcements"))
+    ): ResponseEntity<Map<String, Any?>> {
+        val admin = currentUser.admin(principal)
+        currentUser.inBuilding(principal, buildingId)
+        if (request.title.isBlank() || request.title.length > 200) {
+            throw badRequest("A title has 1 to 200 characters")
         }
-
-        val building = buildingRepository.findById(buildingId).orElse(null)
-            ?: return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                .body(mapOf("error" to "Building not found"))
-
-        val announcement = Announcement(
-            building = building,
-            title = request.title,
-            body = request.body,
-            pinned = request.pinned,
-            createdBy = User(id = UUID.fromString(principal.userId))
+        val saved = announcements.save(
+            Announcement(
+                building = admin.building, title = request.title, body = request.body,
+                pinned = request.pinned, createdBy = admin
+            )
         )
-        val saved = announcementRepository.save(announcement)
-
-        return ResponseEntity.status(HttpStatus.CREATED).body(mapOf(
-            "id" to saved.id,
-            "title" to saved.title,
-            "createdAt" to saved.createdAt
-        ))
+        return ResponseEntity.status(HttpStatus.CREATED)
+            .body(mapOf("id" to saved.id, "title" to saved.title, "createdAt" to saved.createdAt))
     }
 }

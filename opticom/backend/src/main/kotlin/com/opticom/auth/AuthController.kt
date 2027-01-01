@@ -1,10 +1,15 @@
 package com.opticom.auth
 
+import com.opticom.config.ApiException
+import com.opticom.model.User
 import com.opticom.repository.UserRepository
 import org.springframework.http.HttpStatus
-import org.springframework.http.ResponseEntity
 import org.springframework.security.crypto.password.PasswordEncoder
-import org.springframework.web.bind.annotation.*
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RestController
+import java.util.UUID
 
 data class LoginRequest(val username: String, val password: String)
 data class RefreshRequest(val refreshToken: String)
@@ -19,64 +24,40 @@ data class AuthResponse(
 @RestController
 @RequestMapping("/api/auth")
 class AuthController(
-    private val userRepository: UserRepository,
-    private val jwtTokenProvider: JwtTokenProvider,
+    private val users: UserRepository,
+    private val tokens: JwtTokenProvider,
     private val passwordEncoder: PasswordEncoder
 ) {
+    // Checked for unknown names too, so that the answer takes equally long.
+    private val noPassword = passwordEncoder.encode(UUID.randomUUID().toString())
+
     @PostMapping("/login")
-    fun login(@RequestBody request: LoginRequest): ResponseEntity<Any> {
-        val user = userRepository.findByUsername(request.username).orElse(null)
-            ?: return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                .body(mapOf("error" to "Invalid credentials"))
-
-        if (!passwordEncoder.matches(request.password, user.passwordHash)) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                .body(mapOf("error" to "Invalid credentials"))
-        }
-
-        val userId = user.id.toString()
-        val accessToken = jwtTokenProvider.generateAccessToken(userId, user.username, user.role)
-        val refreshToken = jwtTokenProvider.generateRefreshToken(userId, user.username, user.role)
-
-        return ResponseEntity.ok(
-            AuthResponse(
-                accessToken = accessToken,
-                refreshToken = refreshToken,
-                userId = userId,
-                username = user.username,
-                role = user.role
-            )
-        )
+    fun login(@RequestBody request: LoginRequest): AuthResponse {
+        val user = users.findByUsername(request.username).orElse(null)
+        val correct = passwordEncoder.matches(request.password, user?.passwordHash ?: noPassword)
+        if (user == null || !correct) throw unauthorized("Invalid credentials")
+        return answer(user)
     }
 
     @PostMapping("/refresh")
-    fun refresh(@RequestBody request: RefreshRequest): ResponseEntity<Any> {
-        if (!jwtTokenProvider.validateToken(request.refreshToken)) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                .body(mapOf("error" to "Invalid refresh token"))
-        }
+    fun refresh(@RequestBody request: RefreshRequest): AuthResponse {
+        val principal = tokens.read(request.refreshToken, "REFRESH")
+            ?: throw unauthorized("Invalid refresh token")
+        val user = users.findById(UUID.fromString(principal.userId)).orElse(null)
+            ?: throw unauthorized("Invalid refresh token")
+        return answer(user)
+    }
 
-        val tokenType = jwtTokenProvider.getTokenType(request.refreshToken)
-        if (tokenType != "REFRESH") {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                .body(mapOf("error" to "Invalid token type"))
-        }
-
-        val userId = jwtTokenProvider.getUserIdFromToken(request.refreshToken)
-        val username = jwtTokenProvider.getUsernameFromToken(request.refreshToken)
-        val role = jwtTokenProvider.getRoleFromToken(request.refreshToken)
-
-        val newAccessToken = jwtTokenProvider.generateAccessToken(userId, username, role)
-        val newRefreshToken = jwtTokenProvider.generateRefreshToken(userId, username, role)
-
-        return ResponseEntity.ok(
-            AuthResponse(
-                accessToken = newAccessToken,
-                refreshToken = newRefreshToken,
-                userId = userId,
-                username = username,
-                role = role
-            )
+    private fun answer(user: User): AuthResponse {
+        val id = user.id.toString()
+        return AuthResponse(
+            accessToken = tokens.generateAccessToken(id, user.username, user.role),
+            refreshToken = tokens.generateRefreshToken(id, user.username, user.role),
+            userId = id,
+            username = user.username,
+            role = user.role
         )
     }
+
+    private fun unauthorized(message: String) = ApiException(HttpStatus.UNAUTHORIZED, message)
 }

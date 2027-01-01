@@ -1,10 +1,11 @@
 package com.opticom.controller
 
+import com.opticom.auth.CurrentUser
 import com.opticom.auth.UserPrincipal
+import com.opticom.config.notFound
 import com.opticom.service.AccessLogService
 import com.opticom.service.CallService
 import com.opticom.service.DeviceService
-import com.opticom.service.NotificationService
 import com.opticom.websocket.DeviceWebSocketHandler
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
@@ -12,81 +13,96 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.*
 import java.util.UUID
 
-data class StartCallRequest(val apartmentNumber: String, val callType: String = "DOORBELL")
-data class OpenDoorRequest(val userId: String? = null, val reason: String? = null)
+data class StartCallRequest(val apartmentNumber: String)
+data class OpenDoorRequest(val reason: String? = null)
+data class CreateDeviceRequest(val deviceId: String, val name: String? = null)
 
+/** Every function works on panels in the building of the user only. */
 @RestController
 @RequestMapping("/api/devices")
 class DeviceController(
-    private val deviceService: DeviceService,
-    private val callService: CallService,
-    private val accessLogService: AccessLogService,
-    private val notificationService: NotificationService,
-    private val webSocketHandler: DeviceWebSocketHandler
+    private val currentUser: CurrentUser,
+    private val devices: DeviceService,
+    private val calls: CallService,
+    private val accessLog: AccessLogService,
+    private val panels: DeviceWebSocketHandler
 ) {
+    @GetMapping
+    fun list(@AuthenticationPrincipal principal: UserPrincipal): List<Map<String, Any?>> {
+        val building = currentUser.buildingOf(currentUser.load(principal))
+        return devices.allInBuilding(building).map {
+            mapOf(
+                "deviceId" to it.deviceId, "name" to it.name,
+                "online" to panels.isOnline(it.deviceId), "lastSeen" to it.lastSeen
+            )
+        }
+    }
+
+    @PostMapping
+    fun create(
+        @RequestBody request: CreateDeviceRequest,
+        @AuthenticationPrincipal principal: UserPrincipal
+    ): ResponseEntity<Map<String, String>> {
+        val admin = currentUser.admin(principal)
+        currentUser.buildingOf(admin)
+        val token = devices.create(request.deviceId, request.name, admin.building!!)
+        return ResponseEntity.status(HttpStatus.CREATED)
+            .body(mapOf("deviceId" to request.deviceId, "token" to token))
+    }
+
+    @PostMapping("/{deviceId}/token")
+    fun renewToken(
+        @PathVariable deviceId: String,
+        @AuthenticationPrincipal principal: UserPrincipal
+    ): Map<String, String> {
+        val admin = currentUser.admin(principal)
+        val device = devices.inBuilding(deviceId, currentUser.buildingOf(admin))
+        val token = devices.renewToken(device)
+        panels.disconnect(deviceId)
+        return mapOf("deviceId" to deviceId, "token" to token)
+    }
+
     @PostMapping("/{deviceId}/start-call")
     fun startCall(
         @PathVariable deviceId: String,
         @RequestBody request: StartCallRequest,
         @AuthenticationPrincipal principal: UserPrincipal
-    ): ResponseEntity<Any> {
-        val device = deviceService.findByDeviceId(deviceId)
-            ?: return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                .body(mapOf("error" to "Device not found"))
-
-        val call = callService.createCall(device, request.apartmentNumber, request.callType)
-
-        // Find users in this apartment and notify them
-        device.building?.id?.let { buildingId ->
-            val users = callService.getUsersForApartment(buildingId, request.apartmentNumber)
-            users.forEach { user ->
-                user.pushToken?.let { token ->
-                    notificationService.sendCallNotification(
-                        pushToken = token,
-                        callId = call.id.toString(),
-                        deviceId = deviceId,
-                        apartment = request.apartmentNumber
-                    )
-                }
-            }
-        }
-
-        return ResponseEntity.ok(mapOf("callId" to call.id))
+    ): Map<String, Any?> {
+        val building = currentUser.buildingOf(currentUser.load(principal))
+        val device = devices.inBuilding(deviceId, building)
+        val started = calls.start(device, request.apartmentNumber) ?: throw notFound("Apartment")
+        return mapOf("callId" to started.call.id, "notified" to started.notified)
     }
 
     @PostMapping("/{deviceId}/open-door")
     fun openDoor(
         @PathVariable deviceId: String,
-        @RequestBody request: OpenDoorRequest,
+        @RequestBody(required = false) request: OpenDoorRequest?,
         @AuthenticationPrincipal principal: UserPrincipal
-    ): ResponseEntity<Any> {
-        val device = deviceService.findByDeviceId(deviceId)
-            ?: return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                .body(mapOf("error" to "Device not found"))
-
-        // Create access log
-        val userId = request.userId ?: principal.userId
-        val user = com.opticom.model.User(id = UUID.fromString(userId))
-        val logEntry = accessLogService.logAccess(
-            device = device,
-            user = user,
-            action = "OPEN_DOOR",
-            source = "MOBILE"
-        )
-
-        // Send OPEN_DOOR command to device via WebSocket
-        val actionId = logEntry.id.toString()
-        webSocketHandler.sendOpenDoor(deviceId, actionId, principal.userId)
-
-        return ResponseEntity.ok(mapOf(
-            "status" to "sent",
-            "logId" to logEntry.id
-        ))
+    ): ResponseEntity<Map<String, Any?>> {
+        val user = currentUser.load(principal)
+        val device = devices.inBuilding(deviceId, currentUser.buildingOf(user))
+        val entry = accessLog.doorRequest(device, user, request?.reason, panels.isOnline(deviceId))
+        if (entry.result == "SENT" && panels.sendOpenDoor(deviceId, entry.id.toString())) {
+            return ResponseEntity.status(HttpStatus.ACCEPTED)
+                .body(mapOf("status" to "SENT", "logId" to entry.id))
+        }
+        if (entry.result == "SENT") accessLog.finish(entry.id!!, deviceId, false)
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+            .body(mapOf("error" to "The panel is offline, the door was not opened", "logId" to entry.id))
     }
 
-    @GetMapping
-    fun listDevices(@AuthenticationPrincipal principal: UserPrincipal): ResponseEntity<Any> {
-        // TODO: Filter by user's building
-        return ResponseEntity.ok(deviceService.findByBuilding(UUID.randomUUID()))
+    /** SENT until the panel answers, then OPENED or FAILED. */
+    @GetMapping("/{deviceId}/open-door/{logId}")
+    fun doorResult(
+        @PathVariable deviceId: String,
+        @PathVariable logId: UUID,
+        @AuthenticationPrincipal principal: UserPrincipal
+    ): Map<String, Any?> {
+        val building = currentUser.buildingOf(currentUser.load(principal))
+        val device = devices.inBuilding(deviceId, building)
+        val entry = accessLog.find(logId)?.takeIf { it.device?.id == device.id }
+            ?: throw notFound("Request")
+        return mapOf("status" to entry.result, "logId" to entry.id)
     }
 }

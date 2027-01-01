@@ -9,48 +9,25 @@ import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.stereotype.Component
 import org.springframework.web.filter.OncePerRequestFilter
 
+data class UserPrincipal(val userId: String, val username: String, val role: String)
+
 @Component
-class JwtAuthFilter(
-    private val jwtTokenProvider: JwtTokenProvider
-) : OncePerRequestFilter() {
+class JwtAuthFilter(private val tokens: JwtTokenProvider) : OncePerRequestFilter() {
 
     override fun doFilterInternal(
         request: HttpServletRequest,
         response: HttpServletResponse,
         filterChain: FilterChain
     ) {
-        val token = extractToken(request)
-
-        if (token != null && jwtTokenProvider.validateToken(token)) {
-            val tokenType = jwtTokenProvider.getTokenType(token)
-            if (tokenType == "ACCESS") {
-                val userId = jwtTokenProvider.getUserIdFromToken(token)
-                val username = jwtTokenProvider.getUsernameFromToken(token)
-                val role = jwtTokenProvider.getRoleFromToken(token)
-
-                val authorities = listOf(SimpleGrantedAuthority("ROLE_$role"))
-                val authentication = UsernamePasswordAuthenticationToken(
-                    UserPrincipal(userId, username, role),
-                    null,
-                    authorities
-                )
-                SecurityContextHolder.getContext().authentication = authentication
+        val header = request.getHeader("Authorization")
+        if (header != null && header.startsWith("Bearer ")) {
+            tokens.read(header.substring(7), "ACCESS")?.let { principal ->
+                SecurityContextHolder.getContext().authentication =
+                    UsernamePasswordAuthenticationToken(
+                        principal, null, listOf(SimpleGrantedAuthority("ROLE_${principal.role}"))
+                    )
             }
         }
-
         filterChain.doFilter(request, response)
     }
-
-    private fun extractToken(request: HttpServletRequest): String? {
-        val bearerToken = request.getHeader("Authorization")
-        return if (bearerToken != null && bearerToken.startsWith("Bearer ")) {
-            bearerToken.substring(7)
-        } else null
-    }
 }
-
-data class UserPrincipal(
-    val userId: String,
-    val username: String,
-    val role: String
-)

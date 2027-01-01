@@ -1,0 +1,9 @@
+# Needs a PostgreSQL database that may be filled with test data:
+#   docker run --rm -p 5432:5432 -e POSTGRES_DB=opticom_test -e POSTGRES_USER=opticom -e POSTGRES_PASSWORD=test postgres:17
+spring:
+  datasource:
+    url: ${TEST_DB_URL:jdbc:postgresql://localhost:5432/opticom_test}
+    username: opticom
+    password: test
+jwt:
+  secret: only-for-tests-only-for-tests-only-for-tests

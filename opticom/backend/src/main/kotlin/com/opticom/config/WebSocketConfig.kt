@@ -8,12 +8,9 @@ import org.springframework.web.socket.config.annotation.WebSocketHandlerRegistry
 
 @Configuration
 @EnableWebSocket
-class WebSocketConfig(
-    private val deviceWebSocketHandler: DeviceWebSocketHandler
-) : WebSocketConfigurer {
-
+class WebSocketConfig(private val handler: DeviceWebSocketHandler) : WebSocketConfigurer {
     override fun registerWebSocketHandlers(registry: WebSocketHandlerRegistry) {
-        registry.addHandler(deviceWebSocketHandler, "/ws/device")
-            .setAllowedOrigins("*")
+        // Panels send no Origin header. Browsers may connect from this server only.
+        registry.addHandler(handler, "/ws/device")
     }
 }

@@ -24,6 +24,10 @@ data class Device(
     @Column(length = 20)
     var status: String = "OFFLINE",
 
+    /** SHA-256 of the secret that the panel signs in with. */
+    @Column(name = "token_hash", length = 64)
+    var tokenHash: String? = null,
+
     @Column(name = "ip_address", length = 100)
     var ipAddress: String? = null,
 
