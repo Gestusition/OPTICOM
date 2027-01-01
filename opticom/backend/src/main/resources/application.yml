@@ -6,12 +6,14 @@ spring:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/opticom}
     username: ${SPRING_DATASOURCE_USERNAME:opticom}
     password: ${SPRING_DATASOURCE_PASSWORD:}
+  autoconfigure:
+    # Users come from the database. Without this, Spring also makes one of its own.
+    exclude: org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
   jpa:
+    open-in-view: true   # answers are built from entities in the controllers
     hibernate:
       ddl-auto: validate
   jackson:
-    serialization:
-      write-dates-as-timestamps: false
     default-property-inclusion: non_null
 
 jwt:

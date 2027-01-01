@@ -1,8 +1,5 @@
 package com.opticom.websocket
 
-import com.fasterxml.jackson.core.JsonProcessingException
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.opticom.service.AccessLogService
 import com.opticom.service.CallService
 import com.opticom.service.DeviceService
@@ -14,6 +11,9 @@ import org.springframework.web.socket.TextMessage
 import org.springframework.web.socket.WebSocketSession
 import org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorator
 import org.springframework.web.socket.handler.TextWebSocketHandler
+import tools.jackson.core.JacksonException
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
@@ -45,11 +45,11 @@ class DeviceWebSocketHandler(
     override fun handleTextMessage(session: WebSocketSession, message: TextMessage) {
         val parsed = try {
             json.readTree(message.payload)
-        } catch (e: JsonProcessingException) {
+        } catch (e: JacksonException) {
             session.close(CloseStatus.BAD_DATA)
             return
         }
-        val type = parsed.path("type").asText()
+        val type = parsed.path("type").asString("")
         val payload = parsed.path("payload")
         val panel = bySession[session.id]
         if (panel == null) {
@@ -76,9 +76,9 @@ class DeviceWebSocketHandler(
     }
 
     private fun register(session: WebSocketSession, payload: JsonNode) {
-        val deviceId = payload.path("deviceId").asText()
+        val deviceId = payload.path("deviceId").asString("")
         val address = session.remoteAddress?.address?.hostAddress
-        val device = devices.signIn(deviceId, payload.path("token").asText(), address)
+        val device = devices.signIn(deviceId, payload.path("token").asString(""), address)
         if (device == null) {
             log.warn("Refused a panel from {}", address)
             session.close(CloseStatus.POLICY_VIOLATION.withReason("Unknown device or wrong token"))
@@ -93,7 +93,7 @@ class DeviceWebSocketHandler(
     }
 
     private fun buttonPress(panel: Panel, payload: JsonNode) {
-        val apartment = payload.path("apartmentNumber").asText()
+        val apartment = payload.path("apartmentNumber").asString("")
         val started = devices.find(panel.deviceId)?.let { calls.start(it, apartment) }
         if (started == null) {
             send(panel, "CALL_FAILED", mapOf("apartmentNumber" to apartment, "reason" to "Unknown apartment"))
@@ -111,7 +111,7 @@ class DeviceWebSocketHandler(
     private fun doorAnswer(panel: Panel, payload: JsonNode) {
         val opened = payload.path("ok").asBoolean(false)
         val id = try {
-            UUID.fromString(payload.path("actionId").asText())
+            UUID.fromString(payload.path("actionId").asString(""))
         } catch (e: IllegalArgumentException) {
             null
         }

@@ -27,7 +27,7 @@ class FirstAdmin(
     private val log = LoggerFactory.getLogger(FirstAdmin::class.java)
 
     @Transactional
-    override fun run(vararg args: String?) {
+    override fun run(vararg args: String) {
         if (users.count() > 0) return
         if (username.isBlank() || buildingName.isBlank()) {
             log.warn("There are no users. Set OPTICOM_ADMIN_USERNAME, OPTICOM_ADMIN_PASSWORD and OPTICOM_BUILDING_NAME")
@@ -38,7 +38,7 @@ class FirstAdmin(
         users.save(
             User(
                 username = username,
-                passwordHash = passwordEncoder.encode(password),
+                passwordHash = passwordEncoder.encode(password)!!,
                 role = "ADMIN",
                 building = building
             )
