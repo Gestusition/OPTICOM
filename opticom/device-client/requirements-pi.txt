@@ -1,0 +1,4 @@
+# Raspberry Pi only: button and relay.
+-r requirements.txt
+lgpio==0.2.2.0
+rpi-lgpio==0.6

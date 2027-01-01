@@ -1,255 +1,201 @@
+"""Opticom door panel: a simulator for the PC, or the real thing on a Raspberry Pi.
+
+    python device_client.py                   settings from config.json
+    python device_client.py --mode pi         button and relay of a Raspberry Pi
+
+The token of the panel comes from the environment (DEVICE_TOKEN), not from
+config.json, so that it does not end up on GitHub.
 """
-Opticom Device Client — Smart Building Intercom Panel Simulator
-
-Connects to the Opticom backend via WebSocket.
-Supports: registration, heartbeat, button press simulation, and door open commands.
-
-Usage:
-    python device_client.py                         # Uses defaults from config.json
-    python device_client.py --device-id PANEL_B_001  # Override device ID
-    python device_client.py --mode pi               # Raspberry Pi mode (GPIO)
-"""
-
+import argparse
 import asyncio
+import contextlib
 import json
-import os
-import sys
-import signal
 import logging
+import os
+import signal
+import sys
+import threading
+from dataclasses import dataclass, fields
 from pathlib import Path
+from urllib.parse import urlsplit
 
-try:
-    import websockets
-except ImportError:
-    print("ERROR: Install dependencies first: pip install -r requirements.txt")
-    sys.exit(1)
+import websockets
 
 from hardware_adapter import get_adapter
 
-# Logging setup
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(message)s",
-    datefmt="%H:%M:%S"
-)
 log = logging.getLogger("device-client")
-
-# Load config
 CONFIG_PATH = Path(__file__).parent / "config.json"
 
 
-def load_config() -> dict:
-    """Load configuration from config.json and environment variables."""
-    config = {
-        "deviceId": "PANEL_A_001",
-        "backendWsUrl": "ws://localhost:8080/ws/device",
-        "mode": "simulator",
-        "heartbeatInterval": 30,
-        "reconnectDelay": 5,
-    }
+class Refused(Exception):
+    """The backend does not accept this panel. Trying again would not help."""
 
-    if CONFIG_PATH.exists():
-        with open(CONFIG_PATH) as f:
-            file_config = json.load(f)
-            config.update(file_config)
 
-    # Environment overrides
-    config["deviceId"] = os.getenv("DEVICE_ID", config["deviceId"])
-    config["backendWsUrl"] = os.getenv("BACKEND_WS_URL", config["backendWsUrl"])
-    config["mode"] = os.getenv("DEVICE_MODE", config["mode"])
+@dataclass
+class Config:
+    device_id: str = "PANEL_A_001"
+    backend_url: str = "ws://localhost:8080/ws/device"
+    mode: str = "simulator"
+    apartment: str = "5"              # whom the single button of the Pi calls
+    heartbeat_seconds: float = 30
+    reconnect_seconds: float = 5
+    token: str = ""
 
-    # CLI argument overrides
-    for i, arg in enumerate(sys.argv[1:], 1):
-        if arg == "--device-id" and i < len(sys.argv):
-            config["deviceId"] = sys.argv[i + 1]
-        elif arg == "--mode" and i < len(sys.argv):
-            config["mode"] = sys.argv[i + 1]
-        elif arg == "--backend-url" and i < len(sys.argv):
-            config["backendWsUrl"] = sys.argv[i + 1]
+    def check(self):
+        if not self.token:
+            raise ValueError("Set DEVICE_TOKEN to the token that the backend gave this panel.")
+        url = urlsplit(self.backend_url)
+        if url.scheme != "wss" and url.hostname not in ("localhost", "127.0.0.1", "::1"):
+            log.warning("The connection to %s is not encrypted: anyone on the way can read "
+                        "the token. Use wss://.", url.hostname)
 
-    return config
+
+def load_config(args=None, env=os.environ, path=CONFIG_PATH):
+    """Later sources win: config.json, environment, command line."""
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--device-id")
+    parser.add_argument("--backend-url")
+    parser.add_argument("--mode", choices=["simulator", "pi"])
+    parser.add_argument("--apartment")
+    given = {k: v for k, v in vars(parser.parse_args(args)).items() if v is not None}
+    values = json.loads(path.read_text()) if path.exists() else {}
+    known = {f.name for f in fields(Config)} - {"token"}
+    unknown = values.keys() - known
+    if unknown:
+        raise ValueError(f"Unknown settings in {path.name}: {', '.join(sorted(unknown))}")
+    for key, name in [("device_id", "DEVICE_ID"), ("backend_url", "BACKEND_WS_URL"),
+                      ("mode", "DEVICE_MODE"), ("token", "DEVICE_TOKEN")]:
+        if env.get(name):
+            values[key] = env[name]
+    return Config(**{**values, **given})
 
 
 class DeviceClient:
-    """WebSocket client that simulates (or runs) an Opticom door panel."""
+    def __init__(self, config, adapter):
+        self.config, self.adapter = config, adapter
+        self._ws = None
+        self._door = asyncio.Lock()   # one opening after the other
+        self._tasks = set()
 
-    def __init__(self, config: dict):
-        self.config = config
-        self.device_id = config["deviceId"]
-        self.ws_url = config["backendWsUrl"]
-        self.adapter = get_adapter(config["mode"])
-        self.ws = None
-        self.running = True
+    async def run(self):
+        """Stay connected until the task is cancelled or the backend refuses the panel."""
+        loop = asyncio.get_running_loop()
+        self.adapter.on_button(
+            lambda: loop.call_soon_threadsafe(self._start, self.press(self.config.apartment)))
+        try:
+            while True:
+                try:
+                    async with websockets.connect(self.config.backend_url) as ws:
+                        await self._session(ws)
+                    log.warning("The backend closed the connection")
+                except (OSError, asyncio.TimeoutError, websockets.WebSocketException) as e:
+                    log.warning("No connection: %s", e)
+                await asyncio.sleep(self.config.reconnect_seconds)
+        finally:
+            self.adapter.cleanup()
 
-    async def connect(self):
-        """Main connection loop with auto-reconnection."""
-        while self.running:
-            try:
-                log.info(f"Connecting to {self.ws_url}...")
-                async with websockets.connect(self.ws_url) as ws:
-                    self.ws = ws
-                    log.info("Connected!")
-                    await self.register()
-                    await asyncio.gather(
-                        self.heartbeat_loop(),
-                        self.listen_loop(),
-                        self.input_loop(),
-                    )
-            except websockets.exceptions.ConnectionClosed:
-                log.warning("Connection closed. Reconnecting...")
-            except ConnectionRefusedError:
-                log.warning("Connection refused. Is the backend running?")
-            except Exception as e:
-                log.error(f"Connection error: {e}")
+    async def press(self, apartment):
+        """Ring at an apartment. Returns False without a connection."""
+        if self._ws is None:
+            log.warning("Not connected, nobody was called")
+            return False
+        log.info("Calling apartment %s", apartment)
+        return await self._send("BUTTON_PRESS", apartmentNumber=str(apartment))
 
-            if self.running:
-                delay = self.config["reconnectDelay"]
-                log.info(f"Reconnecting in {delay}s...")
-                await asyncio.sleep(delay)
+    async def _session(self, ws):
+        await ws.send(json.dumps({"type": "REGISTER", "payload": {
+            "deviceId": self.config.device_id, "token": self.config.token,
+            "hwInfo": self.adapter.name}}))
+        heartbeat = None
+        try:
+            async for raw in ws:
+                message = json.loads(raw)
+                kind, payload = message.get("type"), message.get("payload", {})
+                if kind == "REGISTER_ACK":
+                    log.info("Connected as %s", self.config.device_id)
+                    self._ws = ws
+                    heartbeat = asyncio.create_task(self._heartbeat())
+                elif self._ws is not None:
+                    self._handle(kind, payload)
+        except websockets.ConnectionClosed:
+            pass
+        finally:
+            self._ws = None
+            if heartbeat:
+                heartbeat.cancel()
+        if ws.close_code == 1008:
+            raise Refused(ws.close_reason or "The backend refused this panel")
 
-    async def register(self):
-        """Send REGISTER message to backend."""
-        await self.send("REGISTER", {
-            "deviceId": self.device_id,
-            "hwInfo": self.adapter.get_hw_info(),
-        })
-        log.info(f"Registered as {self.device_id}")
-
-    async def heartbeat_loop(self):
-        """Send periodic heartbeat to keep connection alive."""
-        interval = self.config["heartbeatInterval"]
-        while self.running:
-            await asyncio.sleep(interval)
-            await self.send("HEARTBEAT", {"deviceId": self.device_id})
-            log.debug("Heartbeat sent")
-
-    async def listen_loop(self):
-        """Listen for incoming commands from backend."""
-        async for raw in self.ws:
-            try:
-                msg = json.loads(raw)
-                msg_type = msg.get("type", "")
-                payload = msg.get("payload", {})
-                log.info(f"<< {msg_type}: {json.dumps(payload, indent=2)}")
-                await self.handle_message(msg_type, payload)
-            except json.JSONDecodeError:
-                log.error(f"Invalid JSON received: {raw}")
-
-    async def handle_message(self, msg_type: str, payload: dict):
-        """Handle incoming backend messages."""
-        if msg_type == "OPEN_DOOR":
-            action_id = payload.get("actionId", "")
-            author = payload.get("authorUserId", "unknown")
-            log.info(f"🔓 OPEN_DOOR command received (action: {action_id}, by: {author})")
-
-            # Activate door relay via hardware adapter
-            success = self.adapter.open_relay()
-
-            await self.send("OPEN_DOOR_ACK", {
-                "deviceId": self.device_id,
-                "actionId": action_id,
-                "ok": success,
-            })
-            log.info(f"OPEN_DOOR_ACK sent (ok={success})")
-
-        elif msg_type == "START_CALL":
-            call_id = payload.get("callId", "")
-            apt = payload.get("apartmentNumber", "")
-            log.info(f"📞 START_CALL for apartment {apt} (callId: {call_id})")
-
-        elif msg_type == "REGISTER_ACK":
-            log.info("✅ Registration acknowledged by backend")
-
-        elif msg_type == "PING":
-            await self.send("PONG", {"deviceId": self.device_id})
-
-    async def input_loop(self):
-        """Handle local input (keyboard in simulator, GPIO in Pi mode)."""
-        if self.config["mode"] == "simulator":
-            await self.keyboard_input_loop()
+    def _handle(self, kind, payload):
+        if kind == "OPEN_DOOR":
+            # Not awaited here, so that heartbeats go on while the door is open.
+            self._start(self._open_door(payload.get("actionId")))
+        elif kind == "CALL_INITIATED":
+            log.info("Call %s for apartment %s", payload.get("callId"), payload.get("apartmentNumber"))
+            if not payload.get("notified"):
+                log.warning("Nobody in this apartment has the page open")
+        elif kind in ("CALL_ANSWERED", "CALL_REJECTED"):
+            log.info("Call %s: %s", payload.get("callId"), kind[5:].lower())
+        elif kind == "CALL_FAILED":
+            log.warning("Apartment %s: %s", payload.get("apartmentNumber"), payload.get("reason"))
         else:
-            # In Pi mode, GPIO callbacks handle button presses
-            # Just keep the loop alive
-            while self.running:
-                await asyncio.sleep(1)
+            log.warning("Unknown message: %s", kind)
 
-    async def keyboard_input_loop(self):
-        """Simulator mode: read keyboard input for button press simulation."""
-        loop = asyncio.get_event_loop()
-        while self.running:
-            try:
-                print("\n--- OPTICOM DEVICE SIMULATOR ---")
-                print("Commands:")
-                print("  [Enter]      - Simulate doorbell press (apt 5)")
-                print("  [apt NUMBER] - Simulate doorbell to specific apartment")
-                print("  [status]     - Show device status")
-                print("  [quit]       - Exit")
-                print("--------------------------------")
+    async def _open_door(self, action_id):
+        async with self._door:
+            opened = await asyncio.to_thread(self.adapter.open_door)
+        await self._send("OPEN_DOOR_ACK", actionId=action_id, ok=opened)
 
-                line = await loop.run_in_executor(None, sys.stdin.readline)
-                line = line.strip()
+    async def _heartbeat(self):
+        while True:
+            await asyncio.sleep(self.config.heartbeat_seconds)
+            await self._send("HEARTBEAT")
 
-                if not line:
-                    # Default: press button for apartment 5
-                    await self.press_button("5")
-                elif line.startswith("apt "):
-                    apt = line.split(" ", 1)[1].strip()
-                    await self.press_button(apt)
-                elif line == "status":
-                    log.info(f"Device: {self.device_id} | Mode: {self.config['mode']} | Connected: {self.ws is not None}")
-                elif line == "quit":
-                    self.running = False
-                    break
-                else:
-                    print(f"Unknown command: {line}")
+    async def _send(self, kind, **payload):
+        ws = self._ws
+        if ws is None:
+            return False
+        try:
+            await ws.send(json.dumps({"type": kind, "payload": payload}))
+            return True
+        except websockets.ConnectionClosed:
+            return False
 
-            except EOFError:
-                break
+    def _start(self, coroutine):
+        task = asyncio.create_task(coroutine)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
 
-    async def press_button(self, apartment_number: str):
-        """Simulate a doorbell button press."""
-        log.info(f"🔔 Button press → apartment {apartment_number}")
-        self.adapter.press_button()
-        await self.send("BUTTON_PRESS", {
-            "deviceId": self.device_id,
-            "apartmentNumber": apartment_number,
-        })
 
-    async def send(self, msg_type: str, payload: dict):
-        """Send a JSON message to the backend."""
-        if self.ws and self.ws.open:
-            message = json.dumps({"type": msg_type, "payload": payload})
-            await self.ws.send(message)
-        else:
-            log.warning(f"Cannot send {msg_type}: not connected")
+def read_keyboard(client, loop):
+    """Simulator: every line is an apartment number."""
+    print("Type an apartment number and press Enter to ring. Ctrl+C ends the program.")
+    for line in sys.stdin:
+        apartment = line.strip() or client.config.apartment
+        loop.call_soon_threadsafe(client._start, client.press(apartment))
 
-    def shutdown(self):
-        """Graceful shutdown."""
-        log.info("Shutting down...")
-        self.running = False
-        self.adapter.cleanup()
+
+async def main_async(config):
+    client = DeviceClient(config, get_adapter(config.mode))
+    loop = asyncio.get_running_loop()
+    task = asyncio.current_task()
+    with contextlib.suppress(NotImplementedError):  # Windows
+        loop.add_signal_handler(signal.SIGTERM, task.cancel)
+    if config.mode == "simulator":
+        threading.Thread(target=read_keyboard, args=(client, loop), daemon=True).start()
+    await client.run()
 
 
 def main():
-    config = load_config()
-
-    log.info("=" * 50)
-    log.info("  OPTICOM Device Client")
-    log.info(f"  Device ID:  {config['deviceId']}")
-    log.info(f"  Mode:       {config['mode']}")
-    log.info(f"  Backend:    {config['backendWsUrl']}")
-    log.info("=" * 50)
-
-    client = DeviceClient(config)
-
-    # Handle graceful shutdown
-    def signal_handler(sig, frame):
-        client.shutdown()
-
-    signal.signal(signal.SIGINT, signal_handler)
-    signal.signal(signal.SIGTERM, signal_handler)
-
-    asyncio.run(client.connect())
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+    try:
+        config = load_config()
+        config.check()
+        asyncio.run(main_async(config))
+    except (ValueError, Refused) as e:
+        sys.exit(f"Error: {e}")
+    except (KeyboardInterrupt, asyncio.CancelledError):
+        print("Stopped")
 
 
 if __name__ == "__main__":

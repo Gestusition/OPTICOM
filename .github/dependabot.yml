@@ -1,0 +1,43 @@
+version: 2
+updates:
+  # Small updates come together once a week. New major versions come one by one,
+  # so that one that does not work cannot hold up the others.
+  - package-ecosystem: maven
+    directory: /opticom/backend
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Europe/Istanbul
+    open-pull-requests-limit: 3
+    groups:
+      backend:
+        update-types: [minor, patch]
+  - package-ecosystem: pip
+    directories: [/opticom/device-client, /opticom/e2e]
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Europe/Istanbul
+    open-pull-requests-limit: 3
+    groups:
+      python:
+        update-types: [minor, patch]
+    ignore:
+      # pytest-playwright needs python-slugify below 10.
+      - dependency-name: python-slugify
+        versions: [">=10"]
+  - package-ecosystem: docker
+    directory: /opticom/backend
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Europe/Istanbul
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Europe/Istanbul
+    groups:
+      actions:
+        patterns: ["*"]

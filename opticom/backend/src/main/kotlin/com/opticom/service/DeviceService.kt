@@ -1,66 +1,67 @@
 package com.opticom.service
 
+import com.opticom.config.badRequest
+import com.opticom.config.notFound
+import com.opticom.model.Building
 import com.opticom.model.Device
 import com.opticom.repository.DeviceRepository
-import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.LocalDateTime
 import java.util.UUID
 
 @Service
-class DeviceService(
-    private val deviceRepository: DeviceRepository
-) {
-    private val log = LoggerFactory.getLogger(DeviceService::class.java)
+class DeviceService(private val devices: DeviceRepository) {
 
-    fun findByDeviceId(deviceId: String): Device? {
-        return deviceRepository.findByDeviceId(deviceId).orElse(null)
-    }
+    fun inBuilding(deviceId: String, buildingId: UUID): Device =
+        devices.findByDeviceIdAndBuildingId(deviceId, buildingId).orElseThrow { notFound("Device") }
 
-    fun findById(id: UUID): Device? {
-        return deviceRepository.findById(id).orElse(null)
-    }
+    fun allInBuilding(buildingId: UUID): List<Device> = devices.findByBuildingId(buildingId)
 
-    fun findByBuilding(buildingId: UUID): List<Device> {
-        return deviceRepository.findByBuildingId(buildingId)
-    }
+    fun find(deviceId: String): Device? = devices.findByDeviceId(deviceId).orElse(null)
 
+    /** Adds a panel and returns its token, which cannot be read again later. */
     @Transactional
-    fun registerDevice(deviceId: String, ipAddress: String? = null): Device {
-        val existing = deviceRepository.findByDeviceId(deviceId).orElse(null)
-        if (existing != null) {
-            existing.status = "ONLINE"
-            existing.lastSeen = LocalDateTime.now()
-            existing.ipAddress = ipAddress
-            log.info("Device re-registered: $deviceId")
-            return deviceRepository.save(existing)
+    fun create(deviceId: String, name: String?, building: Building): String {
+        if (!deviceId.matches(Regex("[A-Za-z0-9_-]{3,64}"))) {
+            throw badRequest("A device id has 3 to 64 letters, digits, - or _")
         }
-
-        val device = Device(
-            deviceId = deviceId,
-            name = deviceId,
-            status = "ONLINE",
-            ipAddress = ipAddress,
-            lastSeen = LocalDateTime.now()
+        if (devices.existsByDeviceId(deviceId)) throw badRequest("This device id is taken")
+        val token = DeviceTokens.create()
+        devices.save(
+            Device(
+                deviceId = deviceId, name = name?.take(100), building = building,
+                tokenHash = DeviceTokens.hash(token)
+            )
         )
-        log.info("New device registered: $deviceId")
-        return deviceRepository.save(device)
+        return token
     }
 
+    /** Gives a panel a new token. The old one stops working. */
     @Transactional
-    fun updateHeartbeat(deviceId: String) {
-        val device = deviceRepository.findByDeviceId(deviceId).orElse(null) ?: return
+    fun renewToken(device: Device): String {
+        val token = DeviceTokens.create()
+        device.tokenHash = DeviceTokens.hash(token)
+        devices.save(device)
+        return token
+    }
+
+    /** Returns the panel when the token is right, and marks it as online. */
+    @Transactional
+    fun signIn(deviceId: String, token: String, ipAddress: String?): Device? {
+        val device = find(deviceId) ?: return null
+        if (!DeviceTokens.matches(token, device.tokenHash)) return null
         device.status = "ONLINE"
         device.lastSeen = LocalDateTime.now()
-        deviceRepository.save(device)
+        device.ipAddress = ipAddress
+        return devices.save(device)
     }
 
     @Transactional
-    fun markOffline(deviceId: String) {
-        val device = deviceRepository.findByDeviceId(deviceId).orElse(null) ?: return
-        device.status = "OFFLINE"
-        deviceRepository.save(device)
-        log.info("Device marked offline: $deviceId")
+    fun seen(deviceId: String, online: Boolean) {
+        val device = find(deviceId) ?: return
+        device.status = if (online) "ONLINE" else "OFFLINE"
+        if (online) device.lastSeen = LocalDateTime.now()
+        devices.save(device)
     }
 }

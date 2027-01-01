@@ -7,6 +7,8 @@ import java.util.UUID
 
 interface DeviceRepository : JpaRepository<Device, UUID> {
     fun findByDeviceId(deviceId: String): Optional<Device>
+    fun findByDeviceIdAndBuildingId(deviceId: String, buildingId: UUID): Optional<Device>
+    fun existsByDeviceId(deviceId: String): Boolean
     fun findByBuildingId(buildingId: UUID): List<Device>
     fun findByStatus(status: String): List<Device>
 }

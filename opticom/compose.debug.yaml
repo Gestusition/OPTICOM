@@ -1,6 +1,0 @@
-services:
-  opticom:
-    image: opticom
-    build:
-      context: .
-      dockerfile: ./Dockerfile

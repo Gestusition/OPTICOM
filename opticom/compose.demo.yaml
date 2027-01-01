@@ -1,0 +1,27 @@
+# Try it out: docker compose -f compose.demo.yaml up --build
+# Example users with public passwords, on this computer only. Nothing is kept.
+name: opticom-demo
+services:
+  database:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: opticom
+      POSTGRES_USER: opticom
+      POSTGRES_PASSWORD: demo
+    tmpfs: /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U opticom"]
+      interval: 2s
+      retries: 30
+
+  backend:
+    build: backend
+    environment:
+      SPRING_PROFILES_ACTIVE: demo
+      SPRING_DATASOURCE_URL: jdbc:postgresql://database:5432/opticom
+      SPRING_DATASOURCE_PASSWORD: demo
+    depends_on:
+      database:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"

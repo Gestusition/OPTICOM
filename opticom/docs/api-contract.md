@@ -1,136 +1,80 @@
-# Opticom API Contract
+# Opticom API
 
-## Authentication
+Every request except login, refresh and the health check needs
+`Authorization: Bearer <accessToken>`. Users see their own building only; anything
+else answers `404`. Errors look like `{ "error": "text" }`.
 
-All endpoints require JWT (except login).
-Include header: `Authorization: Bearer <token>`
+## Sign in
 
-### POST /api/auth/login
-```json
-// Request
-{ "username": "string", "password": "string" }
+| Request | Body | Answer |
+|---|---|---|
+| `POST /api/auth/login` | `{ username, password }` | `{ accessToken, refreshToken, userId, username, role }` |
+| `POST /api/auth/refresh` | `{ refreshToken }` | the same |
 
-// Response 200
-{ "accessToken": "jwt...", "refreshToken": "jwt...", "userId": "uuid", "username": "string", "role": "string" }
-```
-
-### POST /api/auth/refresh
-```json
-// Request
-{ "refreshToken": "jwt..." }
-
-// Response 200
-{ "accessToken": "jwt...", "refreshToken": "jwt...", "userId": "uuid", "username": "string", "role": "string" }
-```
-
----
+An access token is valid for 15 minutes, a refresh token for 7 days.
 
 ## Users
 
-### GET /api/users/me
-```json
-// Response 200
-{ "id": "uuid", "username": "string", "fullName": "string", "role": "string",
-  "buildingId": "uuid", "block": "string", "apartmentNumber": "string", "extension": "string" }
-```
+| Request | Who | Body / answer |
+|---|---|---|
+| `GET /api/users/me` | everybody | `{ id, username, fullName, role, buildingId, buildingName, block, apartmentNumber, extension }` |
+| `POST /api/users` | admin | `{ username, password, fullName?, block?, apartmentNumber }` → `201 { id, username }` |
+| `GET /api/users/{id}/calls?limit=20` | that user, admin | `[{ id, deviceId, apartmentNumber, status, startedAt, endedAt }]` |
 
-### GET /api/users/{id}/calls?limit=20
-```json
-// Response 200
-[{ "id": "uuid", "deviceId": "string", "apartmentNumber": "string",
-   "status": "string", "startedAt": "timestamp", "endedAt": "timestamp" }]
-```
+Call status: `INITIATED`, `ANSWERED`, `REJECTED` or `MISSED` (after one minute).
 
----
+## Live
 
-## Devices
+| Request | Answer |
+|---|---|
+| `GET /api/live` | `{ ringing: [{ id, deviceId, deviceName }], alarms: [...] }` |
+| `POST /api/calls/{id}/answer`, `/reject` | `{ id, status }`, or `409` when somebody was faster |
 
-### POST /api/devices/{deviceId}/start-call
-```json
-// Request
-{ "apartmentNumber": "5", "callType": "DOORBELL" }
+The page asks `/api/live` every 2 seconds. This is also how the server knows who
+would notice a call: `notified` counts people who asked in the last 10 seconds.
 
-// Response 200
-{ "callId": "uuid" }
-```
+## Doors
 
-### POST /api/devices/{deviceId}/open-door
-```json
-// Request
-{ "userId": "uuid", "reason": "string?" }
+| Request | Who | Body / answer |
+|---|---|---|
+| `GET /api/devices` | everybody | `[{ deviceId, name, online, lastSeen }]` |
+| `POST /api/devices` | admin | `{ deviceId, name? }` → `201 { deviceId, token }` |
+| `POST /api/devices/{deviceId}/token` | admin | new token; the old one stops working |
+| `POST /api/devices/{deviceId}/open-door` | everybody | `{ reason? }` → `202 { status: "SENT", logId }` or `503` when offline |
+| `GET /api/devices/{deviceId}/open-door/{logId}` | everybody | `{ status, logId }` |
+| `POST /api/devices/{deviceId}/start-call` | everybody | `{ apartmentNumber }` → `{ callId, notified }` |
 
-// Response 200
-{ "status": "sent", "logId": "uuid" }
-```
-
----
+`SENT` means that the panel got the order. Only `OPENED` means that it opened the
+door. The others are `FAILED` and `OFFLINE`.
 
 ## Buildings
 
-### GET /api/buildings/{buildingId}/contacts
-```json
-// Response 200
-[{ "id": "uuid", "role": "SECURITY|MANAGER|CONCIERGE",
-   "displayName": "string", "phoneNumber": "string", "voipExtension": "string" }]
-```
+All below `/api/buildings/{buildingId}`.
 
-### POST /api/buildings/{buildingId}/panic
-```json
-// Request
-{ "userId": "uuid", "location": "string?" }
+| Request | Who | Body / answer |
+|---|---|---|
+| `GET /contacts` | everybody | `[{ id, role, displayName, phoneNumber, voipExtension }]` |
+| `GET /announcements` | everybody | `[{ id, title, body, pinned, createdAt }]` |
+| `POST /announcements` | admin | `{ title, body?, pinned? }` → `201` |
+| `POST /panic` | everybody | `{ location? }` → `201 { incidentId, status: "RECORDED", notified, warning? }` |
+| `GET /incidents` | admin | `[{ id, location, createdAt, username, apartmentNumber }]` |
 
-// Response 200
-{ "incidentId": "uuid", "status": "REPORTED", "building": "string" }
-```
+## Panels
 
-### GET /api/buildings/{buildingId}/announcements
-```json
-// Response 200
-[{ "id": "uuid", "title": "string", "body": "string", "pinned": false, "createdAt": "timestamp" }]
-```
+WebSocket on `/ws/device`. Every message is `{ "type": "...", "payload": { } }`.
+The first one has to be `REGISTER`; a wrong token closes the connection with 1008.
 
-### POST /api/buildings/{buildingId}/announcements (admin only)
-```json
-// Request
-{ "title": "string", "body": "string", "pinned": false }
+| Panel → server | Payload |
+|---|---|
+| `REGISTER` | `{ deviceId, token, hwInfo? }` |
+| `HEARTBEAT` | every 30 seconds; after 90 seconds of silence a panel counts as offline |
+| `BUTTON_PRESS` | `{ apartmentNumber }` |
+| `OPEN_DOOR_ACK` | `{ actionId, ok }` |
 
-// Response 201
-{ "id": "uuid", "title": "string", "createdAt": "timestamp" }
-```
-
----
-
-## WebSocket — Device Protocol
-
-Endpoint: `ws://host:8080/ws/device`
-
-### Message Envelope
-```json
-{ "type": "MESSAGE_TYPE", "payload": { ... } }
-```
-
-### Device → Backend
-
-| Type | Payload | Description |
-|------|---------|-------------|
-| `REGISTER` | `{ deviceId, hwInfo }` | Register device on connect |
-| `HEARTBEAT` | `{ deviceId }` | Keep-alive (every 30s) |
-| `BUTTON_PRESS` | `{ deviceId, apartmentNumber }` | Doorbell button pressed |
-| `OPEN_DOOR_ACK` | `{ deviceId, actionId, ok }` | Confirm door opened |
-
-### Backend → Device
-
-| Type | Payload | Description |
-|------|---------|-------------|
-| `REGISTER_ACK` | `{ status, deviceId }` | Registration confirmed |
-| `OPEN_DOOR` | `{ actionId, authorUserId }` | Command to open door |
-| `START_CALL` | `{ callId, apartmentNumber }` | Initiate call |
-| `PING` | `{}` | Health check |
-
-### Backend → Mobile/Dashboard (Push/WS)
-
-| Type | Payload | Description |
-|------|---------|-------------|
-| `INCOMING_CALL` | `{ callId, deviceId, apartment }` | Incoming call notification |
-| `CALL_ENDED` | `{ callId, outcome }` | Call terminated |
-| `PLATE_ALERT` | `{ id, plateText, imageUrl, deviceId }` | ANPR plate detected |
+| Server → panel | Payload |
+|---|---|
+| `REGISTER_ACK` | `{ status, deviceId }` |
+| `OPEN_DOOR` | `{ actionId }` |
+| `CALL_INITIATED` | `{ callId, apartmentNumber, notified }` |
+| `CALL_FAILED` | `{ apartmentNumber, reason }` |
+| `CALL_ANSWERED`, `CALL_REJECTED` | `{ callId }` |

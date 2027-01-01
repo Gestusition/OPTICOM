@@ -1,0 +1,9 @@
+target/
+venv/
+.venv/
+__pycache__/
+.pytest_cache/
+test-results/
+.env
+.idea/
+.vscode/

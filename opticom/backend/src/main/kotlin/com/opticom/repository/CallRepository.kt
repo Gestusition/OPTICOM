@@ -11,9 +11,16 @@ interface CallRepository : JpaRepository<Call, UUID> {
     fun findByDeviceId(deviceId: UUID): List<Call>
     fun findByStatus(status: String): List<Call>
 
-    @Query("SELECT c FROM Call c WHERE c.callerUser.id = :userId ORDER BY c.startedAt DESC")
-    fun findByCallerUserId(userId: UUID, pageable: Pageable): List<Call>
+    @Query(
+        "SELECT c FROM Call c WHERE c.device.building.id = :buildingId " +
+            "AND c.apartmentNumber = :apartment ORDER BY c.startedAt DESC"
+    )
+    fun findForApartment(buildingId: UUID, apartment: String, pageable: Pageable): List<Call>
 
-    @Query("SELECT c FROM Call c WHERE c.apartmentNumber = :apt AND c.startedAt > :since ORDER BY c.startedAt DESC")
-    fun findByApartmentSince(apt: String, since: LocalDateTime): List<Call>
+    @Query(
+        "SELECT c FROM Call c WHERE c.device.building.id = :buildingId " +
+            "AND c.apartmentNumber = :apartment AND c.status = 'INITIATED' " +
+            "AND c.startedAt > :since ORDER BY c.startedAt DESC"
+    )
+    fun findOpen(buildingId: UUID, apartment: String, since: LocalDateTime): List<Call>
 }

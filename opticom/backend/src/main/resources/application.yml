@@ -5,40 +5,33 @@ spring:
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/opticom}
     username: ${SPRING_DATASOURCE_USERNAME:opticom}
-    password: ${SPRING_DATASOURCE_PASSWORD:opticompass}
-    driver-class-name: org.postgresql.Driver
-
+    password: ${SPRING_DATASOURCE_PASSWORD:}
   jpa:
     hibernate:
       ddl-auto: validate
-    show-sql: false
-    properties:
-      hibernate:
-        dialect: org.hibernate.dialect.PostgreSQLDialect
-        format_sql: true
-
-  flyway:
-    enabled: true
-    locations: classpath:db/migration
-
   jackson:
     serialization:
       write-dates-as-timestamps: false
     default-property-inclusion: non_null
 
 jwt:
-  secret: ${JWT_SECRET:opticom-dev-secret-key-change-in-production-min-32-chars}
-  access-token-expiration: 900000    # 15 minutes in ms
-  refresh-token-expiration: 604800000 # 7 days in ms
+  secret: ${JWT_SECRET:}                # required, except in the demo
+  access-token-expiration: 900000       # 15 minutes in ms
+  refresh-token-expiration: 604800000   # 7 days in ms
+
+opticom:
+  # Other websites that may call the API, separated by commas. Usually none.
+  allowed-origins: ${OPTICOM_ALLOWED_ORIGINS:}
+  # A panel that is silent for longer than this counts as offline.
+  panel-timeout-seconds: 90
+  # Creates the first building and administrator when there are no users yet.
+  admin:
+    username: ${OPTICOM_ADMIN_USERNAME:}
+    password: ${OPTICOM_ADMIN_PASSWORD:}
+    building: ${OPTICOM_BUILDING_NAME:}
 
 management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics
-
-logging:
-  level:
-    com.opticom: DEBUG
-    org.springframework.web: INFO
-    org.hibernate.SQL: WARN
+        include: health

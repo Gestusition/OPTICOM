@@ -25,5 +25,12 @@ data class AccessLog(
     val action: String = "",
 
     @Column(nullable = false, length = 50)
-    val source: String = ""
+    val source: String = "",
+
+    /** SENT, OPENED, FAILED or OFFLINE */
+    @Column(nullable = false, length = 20)
+    var result: String = "SENT",
+
+    @Column(length = 200)
+    val reason: String? = null
 )
