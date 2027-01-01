@@ -1,7 +1,7 @@
 package com.opticom.model
 
 import jakarta.persistence.*
-import java.time.LocalDateTime
+import java.time.Instant
 import java.util.UUID
 
 @Entity
@@ -32,8 +32,8 @@ data class Device(
     var ipAddress: String? = null,
 
     @Column(name = "last_seen")
-    var lastSeen: LocalDateTime? = null,
+    var lastSeen: Instant? = null,
 
     @Column(name = "created_at")
-    val createdAt: LocalDateTime = LocalDateTime.now()
+    val createdAt: Instant = Instant.now()
 )

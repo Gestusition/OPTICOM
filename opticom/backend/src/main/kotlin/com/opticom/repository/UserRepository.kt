@@ -7,7 +7,9 @@ import java.util.UUID
 
 interface UserRepository : JpaRepository<User, UUID> {
     fun findByUsername(username: String): Optional<User>
-    fun findByBuildingIdAndApartmentNumber(buildingId: UUID, apartmentNumber: String): List<User>
+    fun findByBuildingIdAndApartmentNumberAndDisabledFalse(buildingId: UUID, apartmentNumber: String): List<User>
+    fun existsByRoleAndDisabledFalse(role: String): Boolean
+    fun findByUsernameIn(usernames: Collection<String>): List<User>
     fun findByBuildingId(buildingId: UUID): List<User>
     fun existsByUsername(username: String): Boolean
 }

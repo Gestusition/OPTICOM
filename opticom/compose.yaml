@@ -24,6 +24,7 @@ services:
       OPTICOM_BUILDING_NAME: ${OPTICOM_BUILDING_NAME:-}
       OPTICOM_ADMIN_USERNAME: ${OPTICOM_ADMIN_USERNAME:-}
       OPTICOM_ADMIN_PASSWORD: ${OPTICOM_ADMIN_PASSWORD:-}
+      OPTICOM_ALLOWED_ORIGINS: ${OPTICOM_ALLOWED_ORIGINS:-}
     depends_on:
       database:
         condition: service_healthy

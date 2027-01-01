@@ -1,5 +1,6 @@
 package com.opticom.auth
 
+import com.opticom.model.User
 import io.jsonwebtoken.JwtException
 import io.jsonwebtoken.Jwts
 import io.jsonwebtoken.security.Keys
@@ -7,6 +8,7 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.core.env.Environment
 import org.springframework.core.env.Profiles
 import org.springframework.stereotype.Component
+import java.time.Instant
 import java.util.Date
 import javax.crypto.SecretKey
 
@@ -23,31 +25,36 @@ class JwtTokenProvider(
         else -> Keys.hmacShaKeyFor(checked(secret).toByteArray())
     }
 
-    fun generateAccessToken(userId: String, username: String, role: String): String =
-        generateToken(userId, username, role, accessExpiration, "ACCESS")
+    fun generateAccessToken(user: User, signedIn: Instant): String =
+        generateToken(user, signedIn, accessExpiration, "ACCESS")
 
-    fun generateRefreshToken(userId: String, username: String, role: String): String =
-        generateToken(userId, username, role, refreshExpiration, "REFRESH")
+    fun generateRefreshToken(user: User, signedIn: Instant): String =
+        generateToken(user, signedIn, refreshExpiration, "REFRESH")
 
     /** Returns who the token belongs to, or null when it is not valid or of another type. */
     fun read(token: String, type: String): UserPrincipal? = try {
         val claims = Jwts.parser().verifyWith(key).build().parseSignedClaims(token).payload
         if (claims["tokenType"] != type) null
-        else UserPrincipal(claims.subject, claims["username"] as String, claims["role"] as String)
+        else UserPrincipal(
+            claims.subject, claims["username"] as String, claims["role"] as String,
+            // Missing in tokens of older versions: those sessions end.
+            (claims["version"] as? Number)?.toInt() ?: -1,
+            Instant.ofEpochSecond((claims["signedIn"] as? Number)?.toLong() ?: 0)
+        )
     } catch (e: JwtException) {
         null
     } catch (e: IllegalArgumentException) {
         null
     }
 
-    private fun generateToken(
-        userId: String, username: String, role: String, expiration: Long, type: String
-    ): String {
+    private fun generateToken(user: User, signedIn: Instant, expiration: Long, type: String): String {
         val now = Date()
         return Jwts.builder()
-            .subject(userId)
-            .claim("username", username)
-            .claim("role", role)
+            .subject(user.id.toString())
+            .claim("username", user.username)
+            .claim("role", user.role)
+            .claim("version", user.tokenVersion)
+            .claim("signedIn", signedIn.epochSecond)
             .claim("tokenType", type)
             .issuedAt(now)
             .expiration(Date(now.time + expiration))

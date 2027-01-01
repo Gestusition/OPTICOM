@@ -29,7 +29,10 @@ async function send(method, path, body, token) {
   if (token) headers.Authorization = `Bearer ${token}`;
   let response;
   try {
-    response = await fetch(path, { method, headers, body: body && JSON.stringify(body) });
+    // Without a limit one request that hangs would stop the page from seeing any ring.
+    response = await fetch(path, {
+      method, headers, body: body && JSON.stringify(body), signal: AbortSignal.timeout(8000),
+    });
   } catch {
     throw Object.assign(new Error('Cannot reach the server'), { offline: true });
   }
@@ -44,6 +47,7 @@ async function api(method, path, body) {
   let answer = await send(method, path, body, session?.accessToken);
   if (answer.status === 401 && session) {
     const renewed = await send('POST', '/api/auth/refresh', { refreshToken: session.refreshToken });
+    if (renewed.status !== 401 && !renewed.ok) throw new Error('The server has a problem, trying again');
     if (!renewed.ok) {
       signOut();
       throw new Error('Your session has ended, please sign in again');
@@ -119,8 +123,18 @@ async function start() {
   me = await api('GET', '/api/users/me');
   say('');
   show();
+  live(); // first, so that a problem with the lists never hides a ring
   await Promise.all([doors(), announcements(), calls()]);
-  live();
+}
+
+/** Opens the page with the kept session, and tries until the server answers. */
+async function resume() {
+  try {
+    await start();
+  } catch (e) {
+    say(e.message, true);
+    if (session && !me) setTimeout(resume, 3000);
+  }
 }
 
 async function doors() {
@@ -128,10 +142,11 @@ async function doors() {
   fill('doors', list.map(d => {
     const button = document.createElement('button');
     button.textContent = 'Open';
+    const state = d.stuck ? 'The door may be stuck open!' : d.online ? 'Online' : 'Offline';
     button.disabled = !d.online;
     button.setAttribute('aria-label', `Open ${d.name || d.deviceId}`);
     button.onclick = () => run(button, () => open(d.deviceId));
-    return item(d.name || d.deviceId, d.online ? 'Online' : 'Offline', button);
+    return item(d.name || d.deviceId, state, button);
   }), 'No door panels yet.');
 }
 
@@ -162,7 +177,8 @@ async function open(deviceId) {
   for (let i = 0; i < 20; i++) {
     const { status } = await api('GET', `${path}/${sent.logId}`);
     if (status === 'OPENED') return say('The door is open');
-    if (status !== 'SENT') throw new Error('The panel could not open the door');
+    if (status === 'EXPIRED') throw new Error('The panel was too slow, the door was not opened. Try again');
+    if (status !== 'SENT' && status !== 'OPENING') throw new Error('The panel could not open the door');
     await new Promise(done => setTimeout(done, 500));
   }
   throw new Error('The panel did not answer, the door may still be closed');
@@ -263,4 +279,4 @@ $('panic').onclick = event => {
 
 setInterval(() => { if (me) doors().catch(() => {}); }, 10000);
 show();
-if (session) start().catch(e => say(e.message, true));
+if (session) resume();

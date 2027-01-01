@@ -15,7 +15,7 @@
     <artifactId>opticom-backend</artifactId>
     <version>0.0.1</version>
     <name>Opticom Backend</name>
-    <description>Smart Building Intercom System — Backend</description>
+    <description>Smart Building Intercom System: Backend</description>
 
     <properties>
         <kotlin.version>2.5.0</kotlin.version>

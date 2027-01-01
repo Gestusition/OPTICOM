@@ -21,6 +21,7 @@ const answers = {
   CALL_FAILED() { $('state').textContent = 'There is no such apartment'; },
   CALL_ANSWERED() { $('state').textContent = 'Answered'; },
   CALL_REJECTED() { $('state').textContent = 'Rejected'; },
+  DOOR_REQUESTED: p => send('DOOR_READY', p),
   OPEN_DOOR(p) {
     $('state').textContent = 'The door is open';
     send('OPEN_DOOR_ACK', { actionId: p.actionId, ok: true });

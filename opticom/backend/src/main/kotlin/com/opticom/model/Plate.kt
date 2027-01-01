@@ -1,7 +1,7 @@
 package com.opticom.model
 
 import jakarta.persistence.*
-import java.time.LocalDateTime
+import java.time.Instant
 import java.util.UUID
 
 @Entity
@@ -21,7 +21,7 @@ data class Plate(
     @Column(name = "image_url")
     val imageUrl: String? = null,
 
-    val timestamp: LocalDateTime = LocalDateTime.now(),
+    val timestamp: Instant = Instant.now(),
 
     @Column(name = "recognized_by", length = 20)
     val recognizedBy: String? = null

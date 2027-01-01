@@ -2,12 +2,14 @@
 
     python device_client.py                   settings from config.json
     python device_client.py --mode pi         button and relay of a Raspberry Pi
+    python device_client.py --mode pi --relay-off    only locks the door, for systemd
 
 The token of the panel comes from the environment (DEVICE_TOKEN), not from
 config.json, so that it does not end up on GitHub.
 """
 import argparse
 import asyncio
+import collections
 import contextlib
 import json
 import logging
@@ -25,6 +27,7 @@ from hardware_adapter import get_adapter
 
 log = logging.getLogger("device-client")
 CONFIG_PATH = Path(__file__).parent / "config.json"
+REPLACED = 4000  # close code: another panel connected with the same token
 
 
 class Refused(Exception):
@@ -39,9 +42,15 @@ class Config:
     apartment: str = "5"              # whom the single button of the Pi calls
     heartbeat_seconds: float = 30
     reconnect_seconds: float = 5
+    confirm_seconds: float = 5        # an order that takes longer does not open the door
+    replaced_seconds: float = 60      # pause after another panel used the same token
+    relay_on: str = "high"            # many cheap relay boards need "low"
+    relay_off: bool = False           # only switch the relay off and end
     token: str = ""
 
     def check(self):
+        if self.relay_on not in ("high", "low"):
+            raise ValueError("relay_on is high or low.")
         if not self.token:
             raise ValueError("Set DEVICE_TOKEN to the token that the backend gave this panel.")
         url = urlsplit(self.backend_url)
@@ -57,14 +66,17 @@ def load_config(args=None, env=os.environ, path=CONFIG_PATH):
     parser.add_argument("--backend-url")
     parser.add_argument("--mode", choices=["simulator", "pi"])
     parser.add_argument("--apartment")
+    parser.add_argument("--relay-on", choices=["high", "low"])
+    parser.add_argument("--relay-off", action="store_const", const=True)
     given = {k: v for k, v in vars(parser.parse_args(args)).items() if v is not None}
     values = json.loads(path.read_text()) if path.exists() else {}
-    known = {f.name for f in fields(Config)} - {"token"}
+    known = {f.name for f in fields(Config)} - {"token", "relay_off"}
     unknown = values.keys() - known
     if unknown:
         raise ValueError(f"Unknown settings in {path.name}: {', '.join(sorted(unknown))}")
     for key, name in [("device_id", "DEVICE_ID"), ("backend_url", "BACKEND_WS_URL"),
-                      ("mode", "DEVICE_MODE"), ("token", "DEVICE_TOKEN")]:
+                      ("mode", "DEVICE_MODE"), ("token", "DEVICE_TOKEN"),
+                      ("apartment", "DEVICE_APARTMENT"), ("relay_on", "DEVICE_RELAY_ON")]:
         if env.get(name):
             values[key] = env[name]
     return Config(**{**values, **given})
@@ -74,7 +86,10 @@ class DeviceClient:
     def __init__(self, config, adapter):
         self.config, self.adapter = config, adapter
         self._ws = None
-        self._door = asyncio.Lock()   # one opening after the other
+        self._asked = {}              # action id -> until when its order is fresh
+        self._opening = None          # result of the opening that is going on
+        # Kept for the next connection, as the last messages of a broken one can be lost.
+        self._reports = collections.deque(maxlen=20)
         self._tasks = set()
 
     async def run(self):
@@ -84,13 +99,18 @@ class DeviceClient:
             lambda: loop.call_soon_threadsafe(self._start, self.press(self.config.apartment)))
         try:
             while True:
+                pause = self.config.reconnect_seconds
                 try:
                     async with websockets.connect(self.config.backend_url) as ws:
                         await self._session(ws)
-                    log.warning("The backend closed the connection")
+                    if ws.close_code == REPLACED:
+                        log.error("Another panel uses the token of this one. Give every panel its own")
+                        pause = self.config.replaced_seconds
+                    else:
+                        log.warning("The backend closed the connection")
                 except (OSError, asyncio.TimeoutError, websockets.WebSocketException) as e:
                     log.warning("No connection: %s", e)
-                await asyncio.sleep(self.config.reconnect_seconds)
+                await asyncio.sleep(pause)
         finally:
             self.adapter.cleanup()
 
@@ -109,27 +129,50 @@ class DeviceClient:
         heartbeat = None
         try:
             async for raw in ws:
-                message = json.loads(raw)
-                kind, payload = message.get("type"), message.get("payload", {})
-                if kind == "REGISTER_ACK":
+                try:
+                    message = json.loads(raw)
+                    kind, payload = message["type"], dict(message.get("payload") or {})
+                except (AttributeError, KeyError, TypeError, ValueError):
+                    log.warning("Cannot read a message of the backend")  # never stop for that
+                    continue
+                if kind == "REGISTER_ACK" and self._ws is None:
                     log.info("Connected as %s", self.config.device_id)
                     self._ws = ws
                     heartbeat = asyncio.create_task(self._heartbeat())
+                    for report in list(self._reports):
+                        await self._send("OPEN_DOOR_ACK", **report)
                 elif self._ws is not None:
                     self._handle(kind, payload)
         except websockets.ConnectionClosed:
             pass
         finally:
             self._ws = None
+            self._asked.clear()
             if heartbeat:
                 heartbeat.cancel()
         if ws.close_code == 1008:
             raise Refused(ws.close_reason or "The backend refused this panel")
 
     def _handle(self, kind, payload):
-        if kind == "OPEN_DOOR":
-            # Not awaited here, so that heartbeats go on while the door is open.
-            self._start(self._open_door(payload.get("actionId")))
+        now, action_id = asyncio.get_running_loop().time(), payload.get("actionId")
+        if kind == "DOOR_REQUESTED":
+            # This message may have hung in the network for a long time, and the clock of a
+            # Raspberry Pi can be wrong. So ask the backend whether it still counts.
+            self._asked[action_id] = now + self.config.confirm_seconds
+            self._start(self._send("DOOR_READY", actionId=action_id))
+        elif kind == "OPEN_DOOR":
+            until = self._asked.pop(action_id, None)
+            if until is None:
+                log.warning("Ignored an order that this panel did not ask for")
+            elif now > until:
+                log.warning("The order came too late, the door stays closed")
+                self._start(self._report(action_id, False))
+            else:
+                # Not awaited here, so that heartbeats go on while the door is open.
+                self._start(self._open_door(action_id))
+        elif kind == "DOOR_EXPIRED":
+            self._asked.pop(action_id, None)
+            log.warning("The request was too old, the door stays closed")
         elif kind == "CALL_INITIATED":
             log.info("Call %s for apartment %s", payload.get("callId"), payload.get("apartmentNumber"))
             if not payload.get("notified"):
@@ -142,9 +185,40 @@ class DeviceClient:
             log.warning("Unknown message: %s", kind)
 
     async def _open_door(self, action_id):
-        async with self._door:
-            opened = await asyncio.to_thread(self.adapter.open_door)
-        await self._send("OPEN_DOOR_ACK", actionId=action_id, ok=opened)
+        """Orders that come while the door is open share that opening, they never queue up."""
+        if self._opening is None:
+            self._opening = asyncio.get_running_loop().create_future()
+            self._start(self._cycle(self._opening))
+        await self._report(action_id, await asyncio.shield(self._opening))
+
+    async def _cycle(self, result):
+        """Switch the relay on and off. result becomes True at the moment the door opens."""
+        loop = asyncio.get_running_loop()
+
+        def opened():
+            loop.call_soon_threadsafe(lambda: result.done() or result.set_result(True))
+
+        try:
+            await asyncio.to_thread(self.adapter.open_door, opened)
+        except Exception:
+            log.exception("The door relay failed")
+        if not result.done():
+            result.set_result(False)
+        stuck = False
+        while not await asyncio.to_thread(self.adapter.close_door):
+            if not stuck:
+                stuck = True
+                log.critical("The relay cannot be switched off, the door may be OPEN")
+                await self._send("DOOR_STUCK", stuck=True)
+            await asyncio.sleep(1)
+        if stuck:
+            await self._send("DOOR_STUCK", stuck=False)
+        self._opening = None
+
+    async def _report(self, action_id, ok):
+        report = {"actionId": action_id, "ok": ok}
+        self._reports.append(report)
+        await self._send("OPEN_DOOR_ACK", **report)
 
     async def _heartbeat(self):
         while True:
@@ -176,7 +250,7 @@ def read_keyboard(client, loop):
 
 
 async def main_async(config):
-    client = DeviceClient(config, get_adapter(config.mode))
+    client = DeviceClient(config, get_adapter(config.mode, config.relay_on))
     loop = asyncio.get_running_loop()
     task = asyncio.current_task()
     with contextlib.suppress(NotImplementedError):  # Windows
@@ -190,6 +264,9 @@ def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
     try:
         config = load_config()
+        if config.relay_off:
+            get_adapter(config.mode, config.relay_on).close_door()
+            return
         config.check()
         asyncio.run(main_async(config))
     except (ValueError, Refused) as e:

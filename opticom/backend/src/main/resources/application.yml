@@ -1,5 +1,8 @@
 server:
   port: 8080
+  # Believes the web server in front (HTTPS, address of the visitor), but only from a
+  # private address, so that visitors cannot invent another one.
+  forward-headers-strategy: native
 
 spring:
   datasource:
