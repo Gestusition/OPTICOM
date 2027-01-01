@@ -7,7 +7,9 @@ import re
 import subprocess
 import sys
 import uuid
+from datetime import datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 from playwright.sync_api import expect
@@ -155,3 +157,51 @@ def test_fits_the_screen(resident, width):
     resident.set_viewport_size({"width": width, "height": 800})
     assert resident.evaluate("document.documentElement.scrollWidth <= innerWidth")
     resident.screenshot(path=f"test-results/resident-{width}.png", full_page=True)
+
+
+def fail_once(page, path, **answer):
+    """The next request to this path fails, and every later one works."""
+    page.route(path, lambda route: route.fulfill(**answer) if answer else route.abort(), times=1)
+
+
+def expect_ring(page, panel):
+    ring(panel, "5")
+    expect(page.get_by_role("alert").get_by_text("Main Entrance Panel")).to_be_visible()
+    page.get_by_role("button", name="Reject").click()
+    expect(page.get_by_text("Call rejected")).to_be_visible()
+
+
+@pytest.mark.parametrize("path", ["announcements", "calls?limit=*", "devices"])
+def test_ring_is_seen_although_a_list_failed(page, panel, path):
+    fail_once(page, f"**/{path}", status=502, body="bad gateway")
+    page.reload()
+    expect_ring(page, panel)
+
+
+def test_ring_is_seen_after_the_server_was_away(page, panel):
+    fail_once(page, "**/api/users/me")
+    page.reload()
+    expect_ring(page, panel)
+
+
+def test_short_problem_of_the_server_does_not_end_the_session(page, panel):
+    page.evaluate("""() => {
+        const session = JSON.parse(localStorage.opticom);
+        localStorage.opticom = JSON.stringify({ ...session, accessToken: 'too old' });
+    }""")
+    fail_once(page, "**/api/auth/refresh", status=503, body="")
+    page.reload()
+    expect_ring(page, panel)
+
+
+def test_times_are_local(browser, base_url, panel):
+    ring(panel, "5")
+    expect(panel.get_by_text("Ringing...", exact=True)).to_be_visible()
+    context = browser.new_context(base_url=base_url, timezone_id="Europe/Istanbul")
+    page = context.new_page()
+    sign_in(page, "resident1", "password123")
+    now = datetime.now(ZoneInfo("Europe/Istanbul"))
+    times = {(now - timedelta(minutes=m)).strftime("%H:%M") for m in (0, 1)}
+    expect(page.locator("#calls li").first).to_contain_text(re.compile("|".join(times)))
+    page.get_by_role("button", name="Reject").click()
+    context.close()

@@ -1,7 +1,7 @@
 package com.opticom.model
 
 import jakarta.persistence.*
-import java.time.LocalDateTime
+import java.time.Instant
 import java.util.UUID
 
 @Entity
@@ -15,13 +15,13 @@ data class User(
     val username: String = "",
 
     @Column(name = "password_hash", nullable = false)
-    val passwordHash: String = "",
+    var passwordHash: String = "",
 
     @Column(name = "full_name", length = 200)
-    val fullName: String? = null,
+    var fullName: String? = null,
 
     @Column(length = 20)
-    val role: String = "RESIDENT",
+    var role: String = "RESIDENT",
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "building_id")
@@ -31,7 +31,7 @@ data class User(
     val block: String? = null,
 
     @Column(name = "apartment_number", length = 20)
-    val apartmentNumber: String? = null,
+    var apartmentNumber: String? = null,
 
     @Column(length = 20)
     val extension: String? = null,
@@ -39,6 +39,14 @@ data class User(
     @Column(name = "push_token")
     var pushToken: String? = null,
 
+    /** Somebody who moved out. Cannot sign in, and does not ring. */
+    @Column(nullable = false)
+    var disabled: Boolean = false,
+
+    /** Part of every token. A higher number ends all sessions of this user. */
+    @Column(name = "token_version", nullable = false)
+    var tokenVersion: Int = 0,
+
     @Column(name = "created_at")
-    val createdAt: LocalDateTime = LocalDateTime.now()
+    val createdAt: Instant = Instant.now()
 )

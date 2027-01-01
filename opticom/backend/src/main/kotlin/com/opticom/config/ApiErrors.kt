@@ -11,6 +11,7 @@ class ApiException(val status: HttpStatus, message: String) : RuntimeException(m
 fun notFound(what: String) = ApiException(HttpStatus.NOT_FOUND, "$what not found")
 fun forbidden(message: String) = ApiException(HttpStatus.FORBIDDEN, message)
 fun badRequest(message: String) = ApiException(HttpStatus.BAD_REQUEST, message)
+fun tooMany(message: String) = ApiException(HttpStatus.TOO_MANY_REQUESTS, message)
 
 @RestControllerAdvice
 class ApiErrors {

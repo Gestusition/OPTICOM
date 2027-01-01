@@ -38,7 +38,7 @@ class SecurityConfig(private val jwtAuthFilter: JwtAuthFilter) {
             }
             .headers { headers ->
                 headers.contentSecurityPolicy {
-                    it.policyDirectives("default-src 'self'; connect-src 'self' ws: wss:; frame-ancestors 'none'")
+                    it.policyDirectives("default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
                 }
             }
             .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter::class.java)

@@ -1,0 +1,20 @@
+# Starts the panel with the Raspberry Pi and after every crash. Setup: see README.md.
+[Unit]
+Description=Opticom door panel
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+User=opticom
+SupplementaryGroups=gpio
+WorkingDirectory=/opt/opticom/device-client
+EnvironmentFile=/etc/opticom-panel.env
+ExecStart=/opt/opticom/device-client/venv/bin/python device_client.py --mode pi
+# Also runs when the program was killed while the door was open.
+ExecStopPost=/opt/opticom/device-client/venv/bin/python device_client.py --mode pi --relay-off
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

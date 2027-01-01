@@ -1,8 +1,8 @@
 {
 	"info": {
 		"_postman_id": "opticom-backend-collection",
-		"name": "Opticom — Backend API",
-		"description": "Complete Postman collection for the Opticom Smart Building Intercom System backend.\n\n## Quick Start\n1. Start PostgreSQL: `cd infra && docker-compose up -d postgres`\n2. Start Backend: `cd backend && ./mvnw spring-boot:run`\n3. Run **Login (admin)** request first — it auto-saves the token\n4. All other requests use the saved token automatically\n\n## Seeded Test Users\n| Username | Password | Role |\n|----------|----------|------|\n| admin | admin123 | ADMIN |\n| resident1 | password123 | RESIDENT |\n| resident2 | password123 | RESIDENT |",
+		"name": "Opticom: Backend API",
+		"description": "Complete Postman collection for the Opticom Smart Building Intercom System backend.\n\n## Quick Start\n1. Start the demo: `cd opticom && docker compose -f compose.demo.yaml up --build`\n2. Run **Login (admin)** request first, it saves the token\n3. All other requests use the saved token automatically\n\n## Seeded Test Users\n| Username | Password | Role |\n|----------|----------|------|\n| admin | admin123 | ADMIN |\n| resident1 | password123 | RESIDENT |\n| resident2 | password123 | RESIDENT |",
 		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
 	},
 	"variable": [
@@ -331,51 +331,6 @@
 			"name": "🚪 Devices",
 			"item": [
 				{
-					"name": "Start Call (doorbell)",
-					"event": [
-						{
-							"listen": "test",
-							"script": {
-								"exec": [
-									"if (pm.response.code === 200) {",
-									"    var json = pm.response.json();",
-									"    pm.test('Call created', function() {",
-									"        pm.expect(json.callId).to.not.be.undefined;",
-									"    });",
-									"    console.log('✅ callId=' + json.callId);",
-									"}"
-								],
-								"type": "text/javascript"
-							}
-						}
-					],
-					"request": {
-						"method": "POST",
-						"header": [
-							{
-								"key": "Content-Type",
-								"value": "application/json"
-							}
-						],
-						"body": {
-							"mode": "raw",
-							"raw": "{\n    \"apartmentNumber\": \"5\"\n}"
-						},
-						"url": {
-							"raw": "{{baseUrl}}/api/devices/{{deviceId}}/start-call",
-							"host": [
-								"{{baseUrl}}"
-							],
-							"path": [
-								"api",
-								"devices",
-								"{{deviceId}}",
-								"start-call"
-							]
-						}
-					}
-				},
-				{
 					"name": "Open Door",
 					"event": [
 						{
@@ -404,7 +359,7 @@
 						],
 						"body": {
 							"mode": "raw",
-							"raw": "{\n    \"reason\": \"Postman test — open door\"\n}"
+							"raw": "{\n    \"reason\": \"Postman test: open door\"\n}"
 						},
 						"url": {
 							"raw": "{{baseUrl}}/api/devices/{{deviceId}}/open-door",
@@ -618,10 +573,10 @@
 		},
 		{
 			"name": "📡 WebSocket Test Flow",
-			"description": "These requests are NOT actual WebSocket calls (Postman doesn't run WS natively in collections). They document the WebSocket protocol. Use Postman's dedicated WebSocket tab or the demo.html page to test WebSocket.\n\n**Endpoint:** `ws://localhost:8080/ws/device`\n\n**Flow:**\n1. Connect to `ws://localhost:8080/ws/device`\n2. Send REGISTER: `{\"type\":\"REGISTER\",\"payload\":{\"deviceId\":\"PANEL_A_001\",\"hwInfo\":\"Test\"}}`\n3. Receive REGISTER_ACK: `{\"type\":\"REGISTER_ACK\",\"payload\":{\"status\":\"ok\",\"deviceId\":\"PANEL_A_001\"}}`\n4. Send BUTTON_PRESS: `{\"type\":\"BUTTON_PRESS\",\"payload\":{\"deviceId\":\"PANEL_A_001\",\"apartmentNumber\":\"5\"}}`\n5. Receive CALL_INITIATED: `{\"type\":\"CALL_INITIATED\",\"payload\":{\"callId\":\"uuid\",\"apartmentNumber\":\"5\"}}`\n6. After open-door REST call, receive OPEN_DOOR: `{\"type\":\"OPEN_DOOR\",\"payload\":{\"actionId\":\"uuid\",\"authorUserId\":\"uuid\"}}`\n7. Send OPEN_DOOR_ACK: `{\"type\":\"OPEN_DOOR_ACK\",\"payload\":{\"deviceId\":\"PANEL_A_001\",\"actionId\":\"uuid\",\"ok\":true}}`",
+			"description": "These requests are NOT actual WebSocket calls (Postman doesn't run WS natively in collections). They document the WebSocket protocol. Use Postman's dedicated WebSocket tab or the demo.html page to test WebSocket.\n\n**Endpoint:** `ws://localhost:8080/ws/device`\n\n**Flow:**\n1. Connect to `ws://localhost:8080/ws/device`\n2. Send REGISTER: `{\"type\":\"REGISTER\",\"payload\":{\"deviceId\":\"PANEL_A_001\",\"token\":\"demo-token-panel-a\",\"hwInfo\":\"Test\"}}`\n3. Receive REGISTER_ACK: `{\"type\":\"REGISTER_ACK\",\"payload\":{\"status\":\"ok\",\"deviceId\":\"PANEL_A_001\"}}`\n4. Send BUTTON_PRESS: `{\"type\":\"BUTTON_PRESS\",\"payload\":{\"deviceId\":\"PANEL_A_001\",\"apartmentNumber\":\"5\"}}`\n5. Receive CALL_INITIATED: `{\"type\":\"CALL_INITIATED\",\"payload\":{\"callId\":\"uuid\",\"apartmentNumber\":\"5\"}}`\n6. After open-door REST call, receive OPEN_DOOR: `{\"type\":\"OPEN_DOOR\",\"payload\":{\"actionId\":\"uuid\",\"authorUserId\":\"uuid\"}}`\n7. Send OPEN_DOOR_ACK: `{\"type\":\"OPEN_DOOR_ACK\",\"payload\":{\"deviceId\":\"PANEL_A_001\",\"actionId\":\"uuid\",\"ok\":true}}`",
 			"item": [
 				{
-					"name": "⚠️ WS — Read Description (not executable)",
+					"name": "⚠️ WS: read Description (not executable)",
 					"request": {
 						"auth": {
 							"type": "noauth"
@@ -637,14 +592,14 @@
 								"device"
 							]
 						},
-						"description": "This is a WebSocket endpoint. Open Postman's WebSocket tab or use http://localhost:8080/demo.html to test.\n\n**Messages to send:**\n```json\n// 1. Register device\n{\"type\":\"REGISTER\",\"payload\":{\"deviceId\":\"PANEL_A_001\",\"hwInfo\":\"Postman Test\"}}\n\n// 2. Press doorbell\n{\"type\":\"BUTTON_PRESS\",\"payload\":{\"deviceId\":\"PANEL_A_001\",\"apartmentNumber\":\"5\"}}\n\n// 3. Heartbeat\n{\"type\":\"HEARTBEAT\",\"payload\":{\"deviceId\":\"PANEL_A_001\"}}\n\n// 4. Acknowledge door open\n{\"type\":\"OPEN_DOOR_ACK\",\"payload\":{\"deviceId\":\"PANEL_A_001\",\"actionId\":\"<from OPEN_DOOR msg>\",\"ok\":true}}\n```"
+						"description": "This is a WebSocket endpoint. Open Postman's WebSocket tab or use http://localhost:8080/panel.html to test.\n\n**Messages to send:**\n```json\n// 1. Register device\n{\"type\":\"REGISTER\",\"payload\":{\"deviceId\":\"PANEL_A_001\",\"token\":\"demo-token-panel-a\",\"hwInfo\":\"Postman Test\"}}\n\n// 2. Press doorbell\n{\"type\":\"BUTTON_PRESS\",\"payload\":{\"deviceId\":\"PANEL_A_001\",\"apartmentNumber\":\"5\"}}\n\n// 3. Heartbeat\n{\"type\":\"HEARTBEAT\",\"payload\":{\"deviceId\":\"PANEL_A_001\"}}\n\n// 4. After DOOR_REQUESTED, within 5 seconds\n{\"type\":\"DOOR_READY\",\"payload\":{\"actionId\":\"<from DOOR_REQUESTED msg>\"}}\n\n// 5. Acknowledge door open\n{\"type\":\"OPEN_DOOR_ACK\",\"payload\":{\"deviceId\":\"PANEL_A_001\",\"actionId\":\"<from OPEN_DOOR msg>\",\"ok\":true}}\n```"
 					}
 				}
 			]
 		},
 		{
 			"name": "🔄 Full E2E Test Flow",
-			"description": "Run these requests in order to test the complete intercom flow end-to-end.\n\n**Prerequisites:**\n- Backend running on localhost:8080\n- PostgreSQL running with seeded data\n- For WebSocket steps, use demo.html or Postman WebSocket tab",
+			"description": "Run these requests in order to test the complete intercom flow end-to-end.\n\n**Prerequisites:**\n- Backend running on localhost:8080\n- PostgreSQL running with seeded data\n- For WebSocket steps, use panel.html or Postman WebSocket tab",
 			"item": [
 				{
 					"name": "1. Login as admin",
@@ -726,55 +681,13 @@
 					}
 				},
 				{
-					"name": "3. Start call via REST",
+					"name": "3. Open door via REST",
 					"event": [
 						{
 							"listen": "test",
 							"script": {
 								"exec": [
-									"pm.test('✅ Step 3: Call started', function() {",
-									"    pm.response.to.have.status(200);",
-									"    pm.expect(pm.response.json().callId).to.not.be.undefined;",
-									"});"
-								],
-								"type": "text/javascript"
-							}
-						}
-					],
-					"request": {
-						"method": "POST",
-						"header": [
-							{
-								"key": "Content-Type",
-								"value": "application/json"
-							}
-						],
-						"body": {
-							"mode": "raw",
-							"raw": "{\n    \"apartmentNumber\": \"5\"\n}"
-						},
-						"url": {
-							"raw": "{{baseUrl}}/api/devices/{{deviceId}}/start-call",
-							"host": [
-								"{{baseUrl}}"
-							],
-							"path": [
-								"api",
-								"devices",
-								"{{deviceId}}",
-								"start-call"
-							]
-						}
-					}
-				},
-				{
-					"name": "4. Open door via REST",
-					"event": [
-						{
-							"listen": "test",
-							"script": {
-								"exec": [
-									"pm.test('✅ Step 4: Door open command sent', function() {",
+									"pm.test('✅ Step 3: Door open command sent', function() {",
 									"    pm.response.to.have.status(200);",
 									"    pm.expect(pm.response.json().status).to.equal('sent');",
 									"});"
@@ -810,13 +723,13 @@
 					}
 				},
 				{
-					"name": "5. Get building contacts",
+					"name": "4. Get building contacts",
 					"event": [
 						{
 							"listen": "test",
 							"script": {
 								"exec": [
-									"pm.test('✅ Step 5: Contacts retrieved', function() {",
+									"pm.test('✅ Step 4: Contacts retrieved', function() {",
 									"    pm.response.to.have.status(200);",
 									"    pm.expect(pm.response.json()).to.be.an('array');",
 									"    pm.expect(pm.response.json().length).to.be.greaterThan(0);",
@@ -843,13 +756,13 @@
 					}
 				},
 				{
-					"name": "6. Create announcement",
+					"name": "5. Create announcement",
 					"event": [
 						{
 							"listen": "test",
 							"script": {
 								"exec": [
-									"pm.test('✅ Step 6: Announcement created', function() {",
+									"pm.test('✅ Step 5: Announcement created', function() {",
 									"    pm.response.to.have.status(201);",
 									"});"
 								],
@@ -884,13 +797,13 @@
 					}
 				},
 				{
-					"name": "7. Verify announcements",
+					"name": "6. Verify announcements",
 					"event": [
 						{
 							"listen": "test",
 							"script": {
 								"exec": [
-									"pm.test('✅ Step 7: Announcement visible', function() {",
+									"pm.test('✅ Step 6: Announcement visible', function() {",
 									"    pm.response.to.have.status(200);",
 									"    var list = pm.response.json();",
 									"    var found = list.some(a => a.title === 'E2E Test Announcement');",
@@ -918,13 +831,13 @@
 					}
 				},
 				{
-					"name": "8. Check call history",
+					"name": "7. Check call history",
 					"event": [
 						{
 							"listen": "test",
 							"script": {
 								"exec": [
-									"pm.test('✅ Step 8: Call history accessible', function() {",
+									"pm.test('✅ Step 7: Call history accessible', function() {",
 									"    pm.response.to.have.status(200);",
 									"    pm.expect(pm.response.json()).to.be.an('array');",
 									"});"
@@ -956,13 +869,13 @@
 					}
 				},
 				{
-					"name": "9. Panic alert",
+					"name": "8. Panic alert",
 					"event": [
 						{
 							"listen": "test",
 							"script": {
 								"exec": [
-									"pm.test('✅ Step 9: Panic reported', function() {",
+									"pm.test('✅ Step 8: Panic reported', function() {",
 									"    pm.response.to.have.status(200);",
 									"    pm.expect(pm.response.json().status).to.equal('REPORTED');",
 									"});"
@@ -998,13 +911,13 @@
 					}
 				},
 				{
-					"name": "10. Health check",
+					"name": "9. Health check",
 					"event": [
 						{
 							"listen": "test",
 							"script": {
 								"exec": [
-									"pm.test('✅ Step 10: Backend healthy', function() {",
+									"pm.test('✅ Step 9: Backend healthy', function() {",
 									"    pm.response.to.have.status(200);",
 									"    pm.expect(pm.response.json().status).to.equal('UP');",
 									"});"

@@ -17,9 +17,9 @@ import java.util.UUID
 class CurrentUser(private val users: UserRepository) {
 
     fun load(principal: UserPrincipal): User =
-        users.findById(UUID.fromString(principal.userId)).orElseThrow {
-            ApiException(HttpStatus.UNAUTHORIZED, "This account no longer exists")
-        }
+        users.findById(UUID.fromString(principal.userId)).orElse(null)
+            ?.takeIf { !it.disabled && it.tokenVersion == principal.version }
+            ?: throw ApiException(HttpStatus.UNAUTHORIZED, "This session has ended")
 
     fun buildingOf(user: User): UUID =
         user.building?.id ?: throw forbidden("This account does not belong to a building")

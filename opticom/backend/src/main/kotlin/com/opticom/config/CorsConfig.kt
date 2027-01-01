@@ -13,7 +13,7 @@ class CorsConfig(
         if (origins.isEmpty()) return
         registry.addMapping("/api/**")
             .allowedOrigins(*origins.toTypedArray())
-            .allowedMethods("GET", "POST")
+            .allowedMethods("GET", "POST", "PUT")
             .allowedHeaders("Authorization", "Content-Type")
     }
 }

@@ -1,7 +1,7 @@
 package com.opticom.model
 
 import jakarta.persistence.*
-import java.time.LocalDateTime
+import java.time.Instant
 import java.util.UUID
 
 @Entity
@@ -19,7 +19,7 @@ data class AccessLog(
     @JoinColumn(name = "user_id")
     val user: User? = null,
 
-    val timestamp: LocalDateTime = LocalDateTime.now(),
+    val timestamp: Instant = Instant.now(),
 
     @Column(nullable = false, length = 50)
     val action: String = "",
@@ -27,7 +27,7 @@ data class AccessLog(
     @Column(nullable = false, length = 50)
     val source: String = "",
 
-    /** SENT, OPENED, FAILED or OFFLINE */
+    /** SENT, OPENING, OPENED, FAILED, EXPIRED or OFFLINE. UNKNOWN only in old entries. */
     @Column(nullable = false, length = 20)
     var result: String = "SENT",
 

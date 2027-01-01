@@ -1,7 +1,7 @@
 package com.opticom.model
 
 import jakarta.persistence.*
-import java.time.LocalDateTime
+import java.time.Instant
 import java.util.UUID
 
 @Entity
@@ -29,8 +29,8 @@ data class Call(
     var status: String = "INITIATED",
 
     @Column(name = "started_at")
-    val startedAt: LocalDateTime = LocalDateTime.now(),
+    var startedAt: Instant = Instant.now(),
 
     @Column(name = "ended_at")
-    var endedAt: LocalDateTime? = null
+    var endedAt: Instant? = null
 )

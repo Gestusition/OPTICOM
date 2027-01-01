@@ -12,9 +12,11 @@ connect it to a real door.
 
 - **Residents** (web page): see who rings at which door, open or reject,
   open any door of their building, read announcements, report an emergency.
-- **Administrators**: add residents and door panels, write announcements, see alarms.
+- **Administrators**: add residents and door panels, take access away, write
+  announcements, see alarms.
 - **Door panel** (Python): a Raspberry Pi with a button and a relay, or a simulator.
-- A door counts as open only when its panel confirmed it. Every request is logged.
+- A door counts as open only when its panel confirmed it. Every request is logged, and
+  one that is older than 5 seconds does not open the door any more.
 
 ```
  phone / computer ── HTTPS ──┐
@@ -47,21 +49,39 @@ docker compose up -d
 ```
 
 - The server listens on this computer only. Put a web server with HTTPS in front,
-  for example Caddy, or passwords and panel tokens can be read on the way.
+  for example Caddy, or passwords and panel tokens can be read on the way. It has to pass
+  on the address of the visitor (`X-Forwarded-For`), as Caddy does.
 - Sign in, then add a panel under "Add a door panel". Its token is shown once.
 
 On the Raspberry Pi:
 
 ```bash
 cd opticom/device-client
-python3 -m venv venv && venv/bin/pip install -r requirements-pi.txt
+sudo apt remove python3-rpi.gpio && sudo apt install python3-rpi-lgpio
+python3 -m venv --system-site-packages venv && venv/bin/pip install -r requirements.txt
 DEVICE_ID=FRONT DEVICE_TOKEN=... BACKEND_WS_URL=wss://your.server/ws/device \
   venv/bin/python device_client.py --mode pi --apartment 5
 ```
 
-Button: GPIO 17 to ground. Relay: GPIO 27, on for 3 seconds. Light: GPIO 22. The
-relay switches off again also after an error. Keep a way to open the door without
-it, such as a key: electricity and internet fail.
+Button: GPIO 17 to ground. Relay: GPIO 27, on for 3 seconds. Light: GPIO 22.
+
+**Try the relay before you connect a door.** Many cheap boards switch on with a low level:
+then the relay is on all the time, except when it should open. Use `--relay-on low` for them.
+
+When it works, let it start by itself:
+
+1. Copy the folder to `/opt/opticom/device-client`, and repeat the line with `venv` there.
+2. Write `DEVICE_ID`, `DEVICE_TOKEN`, `BACKEND_WS_URL`, `DEVICE_APARTMENT` and, if needed,
+   `DEVICE_RELAY_ON=low` to `/etc/opticom-panel.env`, one per line, and run
+   `sudo chmod 600 /etc/opticom-panel.env`.
+3. `sudo useradd -r -G gpio opticom`, then
+   `sudo cp opticom-panel.service /etc/systemd/system/` and
+   `sudo systemctl enable --now opticom-panel`.
+
+The relay switches off again after an error, and systemd switches it off when the program
+was killed. A computer that hangs completely cannot do that: for a real door use a relay
+with its own timer. Keep a way to open the door without all this, such as a key:
+electricity and internet fail.
 
 ## Limits
 
@@ -72,7 +92,6 @@ it, such as a key: electricity and internet fail.
   It does not replace 112.
 - A panel with one button calls one fixed apartment. Two blocks with the same
   apartment numbers need two buildings.
-- Wrong passwords are not slowed down. Limit `/api/auth/login` in the web server.
 
 ## Development
 

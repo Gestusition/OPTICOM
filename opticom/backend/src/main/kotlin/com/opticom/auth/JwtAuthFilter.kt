@@ -8,8 +8,12 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority
 import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.stereotype.Component
 import org.springframework.web.filter.OncePerRequestFilter
+import java.time.Instant
 
-data class UserPrincipal(val userId: String, val username: String, val role: String)
+/** version has to match the user, and signedIn is when the password was entered. */
+data class UserPrincipal(
+    val userId: String, val username: String, val role: String, val version: Int, val signedIn: Instant
+)
 
 @Component
 class JwtAuthFilter(private val tokens: JwtTokenProvider) : OncePerRequestFilter() {

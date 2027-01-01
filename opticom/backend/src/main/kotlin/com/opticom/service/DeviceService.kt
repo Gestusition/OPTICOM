@@ -7,7 +7,7 @@ import com.opticom.model.Device
 import com.opticom.repository.DeviceRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
-import java.time.LocalDateTime
+import java.time.Instant
 import java.util.UUID
 
 @Service
@@ -41,27 +41,24 @@ class DeviceService(private val devices: DeviceRepository) {
     @Transactional
     fun renewToken(device: Device): String {
         val token = DeviceTokens.create()
-        device.tokenHash = DeviceTokens.hash(token)
-        devices.save(device)
+        devices.setToken(device.id!!, DeviceTokens.hash(token))
         return token
     }
 
     /** Returns the panel when the token is right, and marks it as online. */
     @Transactional
     fun signIn(deviceId: String, token: String, ipAddress: String?): Device? {
-        val device = find(deviceId) ?: return null
-        if (!DeviceTokens.matches(token, device.tokenHash)) return null
-        device.status = "ONLINE"
-        device.lastSeen = LocalDateTime.now()
-        device.ipAddress = ipAddress
-        return devices.save(device)
+        val device = find(deviceId)?.takeIf { DeviceTokens.matches(token, it.tokenHash) } ?: return null
+        devices.setOnline(deviceId, Instant.now())
+        devices.setAddress(deviceId, ipAddress)
+        return device
     }
+
+    fun tokenIsRight(deviceId: String, token: String): Boolean =
+        DeviceTokens.matches(token, find(deviceId)?.tokenHash)
 
     @Transactional
     fun seen(deviceId: String, online: Boolean) {
-        val device = find(deviceId) ?: return
-        device.status = if (online) "ONLINE" else "OFFLINE"
-        if (online) device.lastSeen = LocalDateTime.now()
-        devices.save(device)
+        if (online) devices.setOnline(deviceId, Instant.now()) else devices.setOffline(deviceId)
     }
 }

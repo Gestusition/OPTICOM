@@ -12,7 +12,8 @@ import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
-import java.time.LocalDateTime
+import java.time.Duration
+import java.time.Instant
 import java.util.UUID
 
 /** What the open page has to show at once. It asks every 2 seconds. */
@@ -30,7 +31,7 @@ class LiveController(
         val user = currentUser.load(principal)
         val building = currentUser.buildingOf(user)
         presence.seen(user.id!!)
-        val recent = LocalDateTime.now().minusMinutes(10)
+        val recent = Instant.now().minus(Duration.ofMinutes(10))
         val alarms = if (user.role != "ADMIN") emptyList() else
             incidents.findTop50ByBuildingIdOrderByCreatedAtDesc(building)
                 .filter { it.createdAt.isAfter(recent) }

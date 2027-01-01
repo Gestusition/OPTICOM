@@ -6,8 +6,14 @@ import com.opticom.model.Building
 import com.opticom.model.User
 import com.opticom.repository.AccessLogRepository
 import com.opticom.repository.BuildingRepository
+import com.opticom.repository.CallRepository
+import com.opticom.repository.DeviceRepository
 import com.opticom.repository.UserRepository
+import com.opticom.service.AccessLogService
+import com.opticom.service.CallService
+import com.opticom.service.DeviceService
 import com.opticom.service.DeviceTokens
+import com.opticom.websocket.DeviceWebSocketHandler
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -24,6 +30,10 @@ import org.springframework.data.domain.PageRequest
 import org.springframework.mock.env.MockEnvironment
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.test.context.ActiveProfiles
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.support.TransactionTemplate
+import org.springframework.web.socket.TextMessage
+import org.springframework.web.socket.WebSocketSession
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
 import java.net.URI
@@ -31,11 +41,17 @@ import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.net.http.WebSocket
+import java.net.http.WebSocketHandshakeException
+import java.time.Duration
+import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionStage
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 
 /** Runs the real server with a real database, and talks to it from outside. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -55,6 +71,27 @@ class ApiTest {
 
     @Autowired
     private lateinit var logs: AccessLogRepository
+
+    @Autowired
+    private lateinit var callRepository: CallRepository
+
+    @Autowired
+    private lateinit var devices: DeviceRepository
+
+    @Autowired
+    private lateinit var deviceService: DeviceService
+
+    @Autowired
+    private lateinit var callService: CallService
+
+    @Autowired
+    private lateinit var accessLog: AccessLogService
+
+    @Autowired
+    private lateinit var tokens: JwtTokenProvider
+
+    @Autowired
+    private lateinit var transactions: PlatformTransactionManager
 
     @Autowired
     private lateinit var passwords: PasswordEncoder
@@ -123,7 +160,7 @@ class ApiTest {
         request("POST", "/api/auth/login", null, mapOf("username" to name, "password" to password)).body
 
     /** A door panel that keeps what it receives. */
-    private inner class Panel(token: String, device: String = panelId) : WebSocket.Listener {
+    private inner class Panel(token: String?, device: String = panelId) : WebSocket.Listener {
         val received = LinkedBlockingQueue<JsonNode>()
         val closed = CompletableFuture<Int>()
         private val text = StringBuilder()
@@ -132,7 +169,7 @@ class ApiTest {
 
         init {
             panels += this
-            send("REGISTER", mapOf("deviceId" to device, "token" to token))
+            if (token != null) send("REGISTER", mapOf("deviceId" to device, "token" to token))
         }
 
         override fun onText(webSocket: WebSocket, data: CharSequence, last: Boolean): CompletionStage<*>? {
@@ -163,6 +200,14 @@ class ApiTest {
         }
 
         fun ready() = apply { next("REGISTER_ACK") }
+
+        /** Gets the request, says that it is ready, and receives the order to open. */
+        fun allowed(logId: String, requested: Boolean = false) {
+            if (!requested) assertEquals(logId, next("DOOR_REQUESTED").path("actionId").asString(""))
+            send("DOOR_READY", mapOf("actionId" to logId))
+            assertEquals(logId, next("OPEN_DOOR").path("actionId").asString(""))
+        }
+
         fun close() = socket.abort()
     }
 
@@ -188,8 +233,8 @@ class ApiTest {
         assertEquals(202, sent.status)
         val logId = sent.body.path("logId").asString("")
         assertEquals("SENT", result(logId))
-        val order = panel.next("OPEN_DOOR")
-        assertEquals(logId, order.path("actionId").asString(""))
+        panel.allowed(logId)
+        assertEquals("OPENING", result(logId))
         panel.send("OPEN_DOOR_ACK", mapOf("actionId" to logId, "ok" to true))
         eventually { result(logId) == "OPENED" }
     }
@@ -198,7 +243,7 @@ class ApiTest {
     fun `a failed relay is not reported as open`() {
         val panel = Panel(panelToken).ready()
         val logId = openDoor(resident).body.path("logId").asString("")
-        panel.next("OPEN_DOOR")
+        panel.allowed(logId)
         panel.send("OPEN_DOOR_ACK", mapOf("actionId" to logId, "ok" to false))
         eventually { result(logId) == "FAILED" }
     }
@@ -229,7 +274,128 @@ class ApiTest {
         assertEquals(1, logs.findByUserId(resident.id, PageRequest.of(0, 10)).count { it.id == logId })
     }
 
+    @Test
+    fun `a request that hung in the network does not open the door`() {
+        val panel = Panel(panelToken).ready()
+        val logId = openDoor(resident).body.path("logId").asString("")
+        panel.next("DOOR_REQUESTED")
+        age(logId)
+        panel.send("DOOR_READY", mapOf("actionId" to logId))
+        panel.next("DOOR_EXPIRED")
+        panel.send("OPEN_DOOR_ACK", mapOf("actionId" to logId, "ok" to true)) // was not allowed
+        eventually { result(logId) == "EXPIRED" }
+    }
+
+    @Test
+    fun `one request opens the door once`() {
+        val panel = Panel(panelToken).ready()
+        val logId = openDoor(resident).body.path("logId").asString("")
+        panel.allowed(logId)
+        panel.send("DOOR_READY", mapOf("actionId" to logId))
+        panel.next("DOOR_EXPIRED")
+    }
+
+    @Test
+    fun `an answer that comes later is still stored`() {
+        val panel = Panel(panelToken).ready()
+        val logId = openDoor(resident).body.path("logId").asString("")
+        panel.allowed(logId)
+        panel.close()
+        age(logId)
+        val again = Panel(panelToken).ready()
+        again.send("OPEN_DOOR_ACK", mapOf("actionId" to logId, "ok" to true))
+        eventually { result(logId) == "OPENED" }
+        again.send("OPEN_DOOR_ACK", mapOf("actionId" to logId, "ok" to false)) // the first one counts
+        again.send("BUTTON_PRESS", mapOf("apartmentNumber" to "5"))
+        again.next("CALL_INITIATED")
+        assertEquals("OPENED", result(logId))
+    }
+
+    private fun age(logId: String) {
+        val entry = logs.findById(UUID.fromString(logId)).orElseThrow()
+        logs.save(entry.copy(timestamp = Instant.now().minusSeconds(60)))
+    }
+
+    @Test
+    fun `nobody can keep a door busy`() {
+        val answers = List(21) { openDoor(resident).status }
+        assertEquals(List(20) { 503 } + 429, answers)
+        assertEquals(503, openDoor(admin).status)
+    }
+
+    @Test
+    fun `people see that a door is stuck open`() {
+        fun stuck() = call("GET", "/api/devices", resident).body[0].path("stuck").asBoolean(false)
+        val panel = Panel(panelToken).ready()
+        assertFalse(stuck())
+        panel.send("DOOR_STUCK", mapOf("stuck" to true))
+        eventually { stuck() }
+        panel.send("DOOR_STUCK", mapOf("stuck" to false))
+        eventually { !stuck() }
+    }
+
+    @Test
+    fun `door results of another building are not visible`() {
+        val logId = openDoor(resident).body.path("logId").asString("")
+        assertEquals(404, call("GET", "/api/devices/$panelId/open-door/$logId", stranger).status)
+        val own = "P-" + UUID.randomUUID()
+        call("POST", "/api/devices", stranger, mapOf("deviceId" to own))
+        assertEquals(404, call("GET", "/api/devices/$own/open-door/$logId", stranger).status)
+    }
+
     // --- panels ------------------------------------------------------------------
+
+    @Test
+    fun `a connection that does not say who it is gets closed`() {
+        val silent = Panel(null)
+        assertEquals(1008, silent.closed.get(20, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun `a panel that says nothing for too long is offline`() {
+        val quick = DeviceWebSocketHandler(json, deviceService, callService, accessLog, 0)
+        val session = org.mockito.Mockito.mock(WebSocketSession::class.java)
+        org.mockito.Mockito.`when`(session.id).thenReturn("s")
+        org.mockito.Mockito.`when`(session.isOpen).thenReturn(true)
+        val hello = mapOf("type" to "REGISTER", "payload" to mapOf("deviceId" to panelId, "token" to panelToken))
+        quick.handleMessage(session, TextMessage(json.writeValueAsString(hello)))
+        assertFalse(quick.isOnline(panelId))
+    }
+
+    @Test
+    fun `a new token wins against a panel that connects all the time`() {
+        // Signing in once wrote the old token back.
+        repeat(15) {
+            val stop = AtomicBoolean()
+            val busy = List(8) {
+                thread { while (!stop.get()) deviceService.signIn(panelId, panelToken, "x") }
+            }
+            Thread.sleep(20)
+            val token = call("POST", "/api/devices/$panelId/token", admin).body.path("token").asString("")
+            Thread.sleep(20)
+            stop.set(true)
+            busy.forEach(Thread::join)
+            assertTrue(deviceService.tokenIsRight(panelId, token))
+            panelToken = token
+        }
+    }
+
+    @Test
+    fun `administrators of other buildings and residents cannot touch panels`() {
+        assertEquals(404, call("POST", "/api/devices/$panelId/token", stranger).status)
+        assertEquals(403, call("POST", "/api/devices", resident, mapOf("deviceId" to "P-" + UUID.randomUUID())).status)
+        Panel(panelToken).ready()
+    }
+
+    @Test
+    fun `other websites cannot open the connection of a panel`() {
+        val error = assertThrows(ExecutionException::class.java) {
+            http.newWebSocketBuilder().header("Origin", "http://evil.example")
+                .buildAsync(URI("ws://localhost:$port/ws/device"), object : WebSocket.Listener {})
+                .get(5, TimeUnit.SECONDS)
+        }
+        assertEquals(403, (error.cause as WebSocketHandshakeException).response.statusCode())
+    }
 
     @Test
     fun `panel needs the right token`() {
@@ -246,21 +412,24 @@ class ApiTest {
         val panel = Panel(panelToken).ready()
         val intruder = Panel(otherToken, other).ready()
         val logId = openDoor(resident).body.path("logId").asString("")
-        panel.next("OPEN_DOOR")
+        panel.next("DOOR_REQUESTED")
+        intruder.send("DOOR_READY", mapOf("actionId" to logId))
+        intruder.next("DOOR_EXPIRED")
+        panel.allowed(logId, requested = true)
         intruder.send("OPEN_DOOR_ACK", mapOf("deviceId" to panelId, "actionId" to logId, "ok" to true))
         intruder.send("BUTTON_PRESS", mapOf("apartmentNumber" to "5"))
         intruder.next("CALL_INITIATED") // the first message was handled by now
-        assertEquals("SENT", result(logId))
+        assertEquals("OPENING", result(logId))
     }
 
     @Test
     fun `a new connection replaces the old one and stays online`() {
         val old = Panel(panelToken).ready()
         val new = Panel(panelToken).ready()
-        old.closed.get(5, TimeUnit.SECONDS)
+        assertEquals(4000, old.closed.get(5, TimeUnit.SECONDS)) // tells a second panel to stop
         Thread.sleep(200)
         assertEquals(202, openDoor(resident).status)
-        new.next("OPEN_DOOR")
+        new.next("DOOR_REQUESTED")
     }
 
     @Test
@@ -315,7 +484,137 @@ class ApiTest {
         panel.next("CALL_FAILED")
     }
 
+    @Test
+    fun `pressing again does not leave calls behind`() {
+        val panel = Panel(panelToken).ready()
+        repeat(3) {
+            panel.send("BUTTON_PRESS", mapOf("apartmentNumber" to " 5 "))
+            panel.next("CALL_INITIATED")
+        }
+        val ringing = call("GET", "/api/live", resident).body.path("ringing")
+        assertEquals(1, ringing.size())
+        assertEquals(200, call("POST", "/api/calls/${ringing[0].path("id").asString("")}/answer", resident).status)
+        assertEquals(0, call("GET", "/api/live", resident).body.path("ringing").size())
+    }
+
+    @Test
+    fun `only one person can take a call`() {
+        val panel = Panel(panelToken).ready()
+        repeat(10) {
+            panel.send("BUTTON_PRESS", mapOf("apartmentNumber" to "5"))
+            val id = panel.next("CALL_INITIATED").path("callId").asString("")
+            val answers = listOf("answer", "reject").map {
+                CompletableFuture.supplyAsync { call("POST", "/api/calls/$id/$it", resident).status }
+            }.map { it.get(5, TimeUnit.SECONDS) }
+            assertEquals(listOf(200, 409), answers.sorted())
+            panel.received.clear()
+            Thread.sleep(50)
+            panel.received.clear()
+        }
+    }
+
+    @Test
+    fun `a neighbour cannot take the call, and nobody can after a minute`() {
+        val neighbour = person("RESIDENT", buildings.findById(admin.building).orElseThrow(), "6")
+        val panel = Panel(panelToken).ready()
+        panel.send("BUTTON_PRESS", mapOf("apartmentNumber" to "5"))
+        val id = panel.next("CALL_INITIATED").path("callId").asString("")
+        assertEquals(404, call("POST", "/api/calls/$id/answer", neighbour).status)
+        val old = callRepository.findById(UUID.fromString(id)).orElseThrow()
+        callRepository.save(old.copy(startedAt = Instant.now().minusSeconds(61)))
+        assertEquals(0, call("GET", "/api/live", resident).body.path("ringing").size())
+        assertEquals(409, call("POST", "/api/calls/$id/answer", resident).status)
+    }
+
+    @Test
+    fun `times carry their time zone`() {
+        val panel = Panel(panelToken).ready()
+        panel.send("BUTTON_PRESS", mapOf("apartmentNumber" to "5"))
+        panel.next("CALL_INITIATED")
+        val time = call("GET", "/api/users/${resident.id}/calls", resident).body[0].path("startedAt").asString("")
+        assertTrue(time.endsWith("Z"), time)
+        assertTrue(Duration.between(Instant.parse(time), Instant.now()).abs() < Duration.ofMinutes(1))
+    }
+
     // --- people and buildings ------------------------------------------------------
+
+    @Test
+    fun `somebody who moved out loses access at once`() {
+        val refresh = login(resident.name).path("refreshToken").asString("")
+        val path = "/api/users/${resident.id}"
+        assertEquals(403, call("PUT", path, resident, mapOf("disabled" to false)).status)
+        assertEquals(404, call("PUT", path, stranger, mapOf("disabled" to true)).status)
+        assertEquals(200, call("PUT", path, admin, mapOf("disabled" to true)).status)
+
+        assertEquals(401, openDoor(resident).status)
+        assertEquals(401, request("POST", "/api/auth/refresh", null, mapOf("refreshToken" to refresh)).status)
+        assertTrue(login(resident.name).has("error"))
+        val panel = Panel(panelToken).ready()
+        panel.send("BUTTON_PRESS", mapOf("apartmentNumber" to "5"))
+        panel.next("CALL_FAILED") // nobody lives there now
+
+        assertEquals(200, call("PUT", path, admin, mapOf("disabled" to false)).status)
+        assertEquals(401, openDoor(resident).status) // the old session stays closed
+        assertTrue(login(resident.name).has("accessToken"))
+    }
+
+    @Test
+    fun `a new password ends the sessions of the old one`() {
+        val other = "another-long-password"
+        val path = "/api/users/me/password"
+        assertEquals(400, call("POST", path, resident, mapOf("oldPassword" to "wrong", "newPassword" to other)).status)
+        assertEquals(400, call("POST", path, resident, mapOf("oldPassword" to PASSWORD, "newPassword" to "short")).status)
+        assertEquals(200, call("POST", path, resident, mapOf("oldPassword" to PASSWORD, "newPassword" to other)).status)
+        assertEquals(401, call("GET", "/api/live", resident).status)
+        assertTrue(login(resident.name).has("error"))
+        assertTrue(login(resident.name, other).has("accessToken"))
+
+        assertEquals(200, call("PUT", "/api/users/${resident.id}", admin, mapOf("password" to PASSWORD)).status)
+        assertTrue(login(resident.name, other).has("error"))
+        assertTrue(login(resident.name).has("accessToken"))
+    }
+
+    @Test
+    fun `administrators manage the people of their building`() {
+        val answer = call("GET", "/api/users", admin).body
+        val list = (0 until answer.size()).map { answer[it] }
+        assertEquals(setOf(admin.name, resident.name), list.map { it.path("username").asString("") }.toSet())
+        assertFalse(list.any { it.has("passwordHash") })
+        assertEquals(403, call("GET", "/api/users", resident).status)
+        for (own in listOf(mapOf("disabled" to true), mapOf("role" to "RESIDENT"))) {
+            assertEquals(400, call("PUT", "/api/users/${admin.id}", admin, own).status) // somebody has to stay
+        }
+        assertEquals(400, call("PUT", "/api/users/${resident.id}", admin, mapOf("role" to "KING")).status)
+        val changed = call("PUT", "/api/users/${resident.id}", admin, mapOf("role" to "ADMIN", "apartmentNumber" to " 77 "))
+        assertEquals("77", changed.body.path("apartmentNumber").asString(""))
+        assertEquals(200, call("GET", "/api/users", resident).status)
+    }
+
+    @Test
+    fun `a session ends for good after a long time`() {
+        val user = users.findByUsername(resident.name).orElseThrow()
+        fun refresh(signedIn: Instant) = request(
+            "POST", "/api/auth/refresh", null, mapOf("refreshToken" to tokens.generateRefreshToken(user, signedIn))
+        )
+        assertEquals(200, refresh(Instant.now().minus(Duration.ofDays(89))).status)
+        assertEquals(401, refresh(Instant.now().minus(Duration.ofDays(91))).status)
+        // A refresh keeps the time of the sign-in.
+        val next = refresh(Instant.now().minus(Duration.ofDays(89))).body.path("refreshToken").asString("")
+        assertTrue(tokens.read(next, "REFRESH")!!.signedIn < Instant.now().minus(Duration.ofDays(88)))
+    }
+
+    @Test
+    fun `passwords cannot be guessed without end`() {
+        fun guess(address: String, password: String, name: String = resident.name) = request(
+            "POST", "/api/auth/login", null, mapOf("username" to name, "password" to password),
+            "X-Forwarded-For", address
+        ).status
+        assertEquals(List(10) { 401 } + 429, List(11) { guess("203.0.113.1", "wrong") })
+        assertEquals(429, guess("203.0.113.1", PASSWORD))
+        assertEquals(429, guess("198.51.100.9, 203.0.113.1", PASSWORD)) // an invented address in front
+        assertEquals(200, guess("203.0.113.2", PASSWORD)) // the real person is not locked out
+        assertEquals(401, guess("203.0.113.3", "x", "a\u0000b"))
+    }
 
     @Test
     fun `data of another building is not visible`() {
@@ -401,11 +700,45 @@ class ApiTest {
         }
     }
 
+    private fun startWith(name: String, password: String = PASSWORD) =
+        FirstAdmin(buildings, users, devices, passwords, name, password, "House " + name).run()
+
     @Test
-    fun `first administrator is created only in an empty database`() {
+    fun `no second administrator is created`() {
         val before = users.count()
-        FirstAdmin(buildings, users, passwords, "boss", PASSWORD, "House").run()
+        startWith("boss")
         assertEquals(before, users.count())
+    }
+
+    @Test
+    fun `public passwords and tokens of the demo are blocked, and a new administrator takes over`() {
+        TransactionTemplate(transactions).execute {
+            it.setRollbackOnly() // this changes every user of the database
+            blockExamples()
+        }
+    }
+
+    private fun blockExamples() {
+        users.findAll().forEach { it.disabled = true }
+        val old = buildings.save(Building(name = "Old house"))
+        val example = users.save(
+            User(username = "admin", passwordHash = passwords.encode("admin123")!!, role = "ADMIN", building = old)
+        )
+        val safe = users.save(
+            User(username = "resident1", passwordHash = passwords.encode(PASSWORD)!!, building = old)
+        )
+        devices.setToken(deviceService.find(panelId)!!.id!!, DeviceTokens.hash("demo-token-panel-a"))
+
+        startWith("") // not configured: blocked all the same
+        assertTrue(users.findById(example.id!!).orElseThrow().disabled)
+        assertFalse(users.findById(safe.id!!).orElseThrow().disabled)
+        assertFalse(deviceService.tokenIsRight(panelId, "demo-token-panel-a"))
+
+        startWith("admin")
+        val admin = users.findById(example.id!!).orElseThrow()
+        assertFalse(admin.disabled)
+        assertTrue(passwords.matches(PASSWORD, admin.passwordHash))
+        assertEquals("Old house", admin.building?.name)
     }
 
     @Test
