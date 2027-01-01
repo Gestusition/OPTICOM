@@ -1,6 +1,8 @@
 package com.opticom.controller
 
+import com.opticom.auth.AuthResponse
 import com.opticom.auth.CurrentUser
+import com.opticom.auth.JwtTokenProvider
 import com.opticom.auth.UserPrincipal
 import com.opticom.config.RateLimiter
 import com.opticom.config.badRequest
@@ -17,6 +19,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.web.bind.annotation.*
 import java.time.Duration
+import java.time.Instant
 import java.util.UUID
 
 data class CreateUserRequest(
@@ -44,7 +47,8 @@ class UserController(
     private val currentUser: CurrentUser,
     private val users: UserRepository,
     private val calls: CallService,
-    private val passwordEncoder: PasswordEncoder
+    private val passwordEncoder: PasswordEncoder,
+    private val tokens: JwtTokenProvider
 ) {
     private val wrongOldPasswords = RateLimiter(10, Duration.ofMinutes(15))
 
@@ -126,12 +130,12 @@ class UserController(
         return describe(users.save(user))
     }
 
-    /** Ends every session of this user, also the one that asks. */
+    /** Ends every session of this user, and starts a new one for the person who asks. */
     @PostMapping("/me/password")
     fun changePassword(
         @RequestBody request: ChangePasswordRequest,
         @AuthenticationPrincipal principal: UserPrincipal
-    ): Map<String, Any?> {
+    ): AuthResponse {
         val user = currentUser.load(principal)
         val key = user.id.toString()
         if (!wrongOldPasswords.allows(key)) throw tooMany("Too many wrong passwords, try again in 15 minutes")
@@ -142,8 +146,7 @@ class UserController(
         checkPassword(request.newPassword)
         user.passwordHash = passwordEncoder.encode(request.newPassword)!!
         user.tokenVersion++
-        users.save(user)
-        return mapOf("status" to "CHANGED")
+        return tokens.session(users.save(user), Instant.now())
     }
 
     private fun describe(user: User) = mapOf(

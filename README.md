@@ -1,3 +1,5 @@
+<img src="opticom/web/public/logo.svg" width="88" alt="">
+
 # OPTICOM
 
 A door intercom without a device in every flat: visitors ring at a panel at the
@@ -10,10 +12,11 @@ connect it to a real door.
 
 ## What works
 
-- **Residents** (web page): see who rings at which door, open or reject,
-  open any door of their building, read announcements, report an emergency.
-- **Administrators**: add residents and door panels, take access away, write
-  announcements, see alarms.
+- **Residents** (web page): see and hear that somebody rings and at which door, open or
+  reject, open any door of their building, look at past rings, read announcements,
+  report an emergency.
+- **Administrators**: add residents and door panels, take access away, see who opened
+  which door, write announcements, see alarms.
 - **Door panel** (Python): a Raspberry Pi with a button and a relay, or a simulator.
 - A door counts as open only when its panel confirmed it. Every request is logged, and
   one that is older than 5 seconds does not open the door any more.
@@ -51,7 +54,7 @@ docker compose up -d
 - The server listens on this computer only. Put a web server with HTTPS in front,
   for example Caddy, or passwords and panel tokens can be read on the way. It has to pass
   on the address of the visitor (`X-Forwarded-For`), as Caddy does.
-- Sign in, then add a panel under "Add a door panel". Its token is shown once.
+- Sign in, then add a panel under "Manage". Its token is shown once.
 
 On the Raspberry Pi:
 
@@ -87,7 +90,8 @@ electricity and internet fail.
 
 - **No video or sound.** Residents see that somebody rings, not who it is.
 - **The page has to be open.** There are no push messages, so a locked phone does
-  not ring. The panel is told when nobody can see the call.
+  not ring. In a background tab it still plays a sound and, when allowed under "Account",
+  shows a notification. The panel is told when nobody can see the call.
 - The emergency button reaches administrators who have the page open, nobody else.
   It does not replace 112.
 - A panel with one button calls one fixed apartment. Two blocks with the same
@@ -97,7 +101,8 @@ electricity and internet fail.
 
 | Folder in `opticom/` | |
 |---|---|
-| `backend` | server and web page; `mvn verify` needs PostgreSQL, see `src/test/resources/application-test.yml` |
+| `web` | web page: React, Tailwind CSS v4, shadcn/ui; `npm ci`, then `npm run dev` next to a running backend |
+| `backend` | server, also serves the page; run `npm run build` in `web` first. `mvn verify` needs PostgreSQL, see `src/test/resources/application-test.yml` |
 | `device-client` | door panel; `pytest` |
 | `e2e` | the whole system in a browser; `pytest` while the demo runs |
 | `docs` | [API](opticom/docs/api-contract.md) and a Postman collection |

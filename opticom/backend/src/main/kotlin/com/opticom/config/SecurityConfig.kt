@@ -32,8 +32,8 @@ class SecurityConfig(private val jwtAuthFilter: JwtAuthFilter) {
                     .requestMatchers("/api/auth/**").permitAll()
                     .requestMatchers("/ws/device").permitAll() // panels sign in with their token
                     .requestMatchers("/actuator/health").permitAll()
-                    .requestMatchers("/", "/index.html", "/app.js", "/style.css").permitAll()
-                    .requestMatchers("/panel.html", "/panel.js", "/error").permitAll()
+                    .requestMatchers("/", "/index.html", "/logo.svg", "/apple-touch-icon.png", "/assets/**").permitAll()
+                    .requestMatchers("/panel.html", "/panel.js", "/panel.css", "/error").permitAll()
                     .anyRequest().authenticated()
             }
             .headers { headers ->

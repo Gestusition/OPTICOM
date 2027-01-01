@@ -5,12 +5,14 @@ import com.opticom.auth.UserPrincipal
 import com.opticom.config.badRequest
 import com.opticom.model.Announcement
 import com.opticom.model.Incident
+import com.opticom.repository.AccessLogRepository
 import com.opticom.repository.AnnouncementRepository
 import com.opticom.repository.BuildingContactRepository
 import com.opticom.repository.IncidentRepository
 import com.opticom.repository.UserRepository
 import com.opticom.service.Presence
 import org.slf4j.LoggerFactory
+import org.springframework.data.domain.PageRequest
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.annotation.AuthenticationPrincipal
@@ -28,7 +30,8 @@ class BuildingController(
     private val announcements: AnnouncementRepository,
     private val incidents: IncidentRepository,
     private val users: UserRepository,
-    private val presence: Presence
+    private val presence: Presence,
+    private val logs: AccessLogRepository
 ) {
     private val log = LoggerFactory.getLogger(BuildingController::class.java)
 
@@ -82,6 +85,23 @@ class BuildingController(
             mapOf(
                 "id" to it.id, "location" to it.location, "createdAt" to it.createdAt,
                 "username" to it.user?.username, "apartmentNumber" to it.user?.apartmentNumber
+            )
+        }
+    }
+
+    /** Who asked for which door, and what became of it. */
+    @GetMapping("/door-log")
+    fun doorLog(
+        @PathVariable buildingId: UUID,
+        @AuthenticationPrincipal principal: UserPrincipal
+    ): List<Map<String, Any?>> {
+        currentUser.admin(principal)
+        currentUser.inBuilding(principal, buildingId)
+        return logs.findForBuilding(buildingId, PageRequest.of(0, 50)).map {
+            mapOf(
+                "id" to it.id, "deviceName" to (it.device?.name ?: it.device?.deviceId),
+                "username" to it.user?.username, "apartmentNumber" to it.user?.apartmentNumber,
+                "time" to it.timestamp, "result" to it.result
             )
         }
     }

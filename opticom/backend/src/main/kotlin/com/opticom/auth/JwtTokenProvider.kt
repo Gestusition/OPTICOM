@@ -12,6 +12,14 @@ import java.time.Instant
 import java.util.Date
 import javax.crypto.SecretKey
 
+data class AuthResponse(
+    val accessToken: String,
+    val refreshToken: String,
+    val userId: String,
+    val username: String,
+    val role: String
+)
+
 @Component
 class JwtTokenProvider(
     @Value("\${jwt.secret}") secret: String,
@@ -24,6 +32,14 @@ class JwtTokenProvider(
             Jwts.SIG.HS256.key().build()
         else -> Keys.hmacShaKeyFor(checked(secret).toByteArray())
     }
+
+    fun session(user: User, signedIn: Instant) = AuthResponse(
+        accessToken = generateAccessToken(user, signedIn),
+        refreshToken = generateRefreshToken(user, signedIn),
+        userId = user.id.toString(),
+        username = user.username,
+        role = user.role
+    )
 
     fun generateAccessToken(user: User, signedIn: Instant): String =
         generateToken(user, signedIn, accessExpiration, "ACCESS")
