@@ -3,7 +3,6 @@ package com.opticom.auth
 import com.opticom.config.ApiException
 import com.opticom.config.RateLimiter
 import com.opticom.config.tooMany
-import com.opticom.model.User
 import com.opticom.repository.UserRepository
 import jakarta.servlet.http.HttpServletRequest
 import org.springframework.http.HttpStatus
@@ -18,13 +17,6 @@ import java.util.UUID
 
 data class LoginRequest(val username: String, val password: String)
 data class RefreshRequest(val refreshToken: String)
-data class AuthResponse(
-    val accessToken: String,
-    val refreshToken: String,
-    val userId: String,
-    val username: String,
-    val role: String
-)
 
 @RestController
 @RequestMapping("/api/auth")
@@ -61,7 +53,7 @@ class AuthController(
             throw unauthorized("Invalid credentials")
         }
         byPerson.forget(person)
-        return answer(user, Instant.now())
+        return tokens.session(user, Instant.now())
     }
 
     @PostMapping("/refresh")
@@ -72,18 +64,7 @@ class AuthController(
         if (principal.signedIn < Instant.now().minus(LONGEST_SESSION)) {
             throw unauthorized("Please sign in again")
         }
-        return answer(currentUser.load(principal), principal.signedIn)
-    }
-
-    private fun answer(user: User, signedIn: Instant): AuthResponse {
-        val id = user.id.toString()
-        return AuthResponse(
-            accessToken = tokens.generateAccessToken(user, signedIn),
-            refreshToken = tokens.generateRefreshToken(user, signedIn),
-            userId = id,
-            username = user.username,
-            role = user.role
-        )
+        return tokens.session(currentUser.load(principal), principal.signedIn)
     }
 
     private fun unauthorized(message: String) = ApiException(HttpStatus.UNAUTHORIZED, message)

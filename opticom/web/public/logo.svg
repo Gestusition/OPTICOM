@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="8.5 8 48 48" role="img" aria-label="Opticom">
+  <!-- One letter O: the left half is a door with its handle, the right half is the sound of a bell. -->
+  <defs>
+    <linearGradient id="blue" x1="12" y1="10" x2="52" y2="54" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#3d95ff" />
+      <stop offset=".55" stop-color="#0a6cf7" />
+      <stop offset="1" stop-color="#004fd1" />
+    </linearGradient>
+  </defs>
+  <path d="M28.2 11.5a1.8 1.8 0 0 1 2.1 1.8v37.4a1.8 1.8 0 0 1-2.1 1.8a20.8 20.8 0 0 1 0-41zM23.6 29.2a2.8 2.8 0 1 0 0 5.6a2.8 2.8 0 1 0 0-5.6z" fill="url(#blue)" fill-rule="evenodd" />
+  <g fill="none" stroke="url(#blue)" stroke-linecap="round" stroke-width="4.8">
+    <path d="M36.6 23.4a9.6 9.6 0 0 1 0 17.2" opacity=".6" />
+    <path d="M36.6 13.9a18.9 18.9 0 0 1 0 36.2" />
+  </g>
+</svg>

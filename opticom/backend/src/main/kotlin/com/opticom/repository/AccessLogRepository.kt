@@ -12,6 +12,13 @@ interface AccessLogRepository : JpaRepository<AccessLog, UUID> {
     fun findByDeviceId(deviceId: UUID, pageable: Pageable): List<AccessLog>
     fun findByUserId(userId: UUID, pageable: Pageable): List<AccessLog>
 
+    /** What happened at the doors of a building, newest first. */
+    @Query(
+        "SELECT l FROM AccessLog l JOIN FETCH l.device d LEFT JOIN FETCH l.user " +
+            "WHERE d.building.id = :buildingId ORDER BY l.timestamp DESC"
+    )
+    fun findForBuilding(buildingId: UUID, pageable: Pageable): List<AccessLog>
+
     /** One step of a door request. Returns 0 when it is not in the state `from` any more. */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(

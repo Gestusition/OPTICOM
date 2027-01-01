@@ -343,6 +343,18 @@ class ApiTest {
         assertEquals(404, call("GET", "/api/devices/$own/open-door/$logId", stranger).status)
     }
 
+    @Test
+    fun `administrators see who asked for a door of their building`() {
+        openDoor(resident)
+        val path = "/api/buildings/${admin.building}/door-log"
+        val log = call("GET", path, admin).body
+        assertEquals(1, log.size())
+        assertEquals(resident.name, log[0].path("username").asString(""))
+        assertEquals("OFFLINE", log[0].path("result").asString(""))
+        assertEquals(403, call("GET", path, resident).status)
+        assertEquals(404, call("GET", path, stranger).status)
+    }
+
     // --- panels ------------------------------------------------------------------
 
     @Test
@@ -564,7 +576,8 @@ class ApiTest {
         val path = "/api/users/me/password"
         assertEquals(400, call("POST", path, resident, mapOf("oldPassword" to "wrong", "newPassword" to other)).status)
         assertEquals(400, call("POST", path, resident, mapOf("oldPassword" to PASSWORD, "newPassword" to "short")).status)
-        assertEquals(200, call("POST", path, resident, mapOf("oldPassword" to PASSWORD, "newPassword" to other)).status)
+        val changed = call("POST", path, resident, mapOf("oldPassword" to PASSWORD, "newPassword" to other))
+        assertEquals(200, request("GET", "/api/live", changed.body.path("accessToken").asString(""), null).status)
         assertEquals(401, call("GET", "/api/live", resident).status)
         assertTrue(login(resident.name).has("error"))
         assertTrue(login(resident.name, other).has("accessToken"))
@@ -681,7 +694,12 @@ class ApiTest {
 
     @Test
     fun `only the page, the login and the health check are public`() {
-        for (path in listOf("/", "/app.js", "/style.css", "/actuator/health")) {
+        val page = http.send(
+            HttpRequest.newBuilder(URI("http://localhost:$port/")).build(), HttpResponse.BodyHandlers.ofString()
+        ).body()
+        val files = Regex("(?:src|href)=\"(/[^\"]+)\"").findAll(page).map { it.groupValues[1] }.toList()
+        assertTrue(files.count { it.startsWith("/assets/") } >= 2, page) // is the page part of this build?
+        for (path in files + listOf("/", "/actuator/health")) {
             assertEquals(200, request("GET", path, null, null).status, path)
         }
         assertEquals(404, request("GET", "/panel.html", null, null).status) // demo only

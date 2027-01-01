@@ -15,7 +15,9 @@ services:
       retries: 30
 
   backend:
-    build: backend
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
     environment:
       SPRING_PROFILES_ACTIVE: demo
       SPRING_DATASOURCE_URL: jdbc:postgresql://database:5432/opticom

@@ -20,7 +20,7 @@ from one address, sign in answers `429` for 15 minutes.
 | Request | Who | Body / answer |
 |---|---|---|
 | `GET /api/users/me` | everybody | `{ id, username, fullName, role, buildingId, buildingName, block, apartmentNumber, extension }` |
-| `POST /api/users/me/password` | everybody | `{ oldPassword, newPassword }`; ends every session of this user |
+| `POST /api/users/me/password` | everybody | `{ oldPassword, newPassword }` → a new session like after login; all others end |
 | `GET /api/users` | admin | `[{ id, username, fullName, role, apartmentNumber, disabled }]` |
 | `PUT /api/users/{id}` | admin | `{ fullName?, apartmentNumber?, role?, disabled?, password? }`; only what is given changes |
 | `POST /api/users` | admin | `{ username, password, fullName?, block?, apartmentNumber }` → `201 { id, username }` |
@@ -75,6 +75,7 @@ All below `/api/buildings/{buildingId}`.
 | `GET /announcements` | everybody | `[{ id, title, body, pinned, createdAt }]` |
 | `POST /announcements` | admin | `{ title, body?, pinned? }` → `201` |
 | `POST /panic` | everybody | `{ location? }` → `201 { incidentId, status: "RECORDED", notified, warning? }` |
+| `GET /door-log` | admin | the last 50 requests: `[{ id, deviceName, username, apartmentNumber, time, result }]` |
 | `GET /incidents` | admin | `[{ id, location, createdAt, username, apartmentNumber }]` |
 
 ## Panels

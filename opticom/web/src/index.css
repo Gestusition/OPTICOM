@@ -1,0 +1,80 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@fontsource-variable/inter";
+
+@theme inline {
+  --font-sans: "Inter Variable", system-ui, sans-serif;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--secondary);
+  --color-accent-foreground: var(--foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--primary);
+  --color-good: var(--good);
+  --color-warning: var(--warning);
+  --radius-sm: 0.6rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 0.9rem;
+  --radius-xl: 1.75rem;
+  --shadow-card: 0 10px 30px -12px rgb(63 92 168 / 0.22), 0 1px 2px rgb(63 92 168 / 0.06);
+}
+
+:root {
+  color-scheme: light;
+  --background: #e8eefe;
+  --foreground: #19203c;
+  --card: rgb(255 255 255 / 0.74);
+  --popover: #fbfcff;
+  --primary: #0064f0;
+  --primary-foreground: #fff;
+  --secondary: #dfe7fb;
+  --muted: #edf1fd;
+  --muted-foreground: #57607f;
+  --destructive: #c4203a;
+  --border: #d3dcf3;
+  --input: #c3cdea;
+  --good: #2bbd6e;
+  --warning: #e9a51d;
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background font-sans text-foreground antialiased;
+  }
+  /* A layer of its own, because fixed backgrounds stutter on phones. */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background: url("./assets/background.svg") center / cover no-repeat;
+  }
+  button:not(:disabled),
+  select {
+    cursor: pointer;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -14,8 +14,34 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  web:
+    name: Web page
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: opticom/web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: opticom/web/package-lock.json
+      - run: npm ci
+      - run: npm audit --audit-level=high
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web
+          path: opticom/backend/src/main/resources/static
+          if-no-files-found: error
+
   backend:
     name: Backend
+    needs: web
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -37,6 +63,10 @@ jobs:
           distribution: temurin
           java-version: 25
           cache: maven
+      - uses: actions/download-artifact@v8
+        with:
+          name: web
+          path: opticom/backend/src/main/resources/static
       - run: mvn -B -ntp verify
       - uses: actions/upload-artifact@v7
         with:

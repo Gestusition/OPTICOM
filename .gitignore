@@ -7,3 +7,6 @@ test-results/
 .env
 .idea/
 .vscode/
+node_modules/
+# Built from opticom/web
+opticom/backend/src/main/resources/static/

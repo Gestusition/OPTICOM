@@ -10,6 +10,6 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer
 @Profile("demo")
 class DemoPage : WebMvcConfigurer {
     override fun addResourceHandlers(registry: ResourceHandlerRegistry) {
-        registry.addResourceHandler("/panel.html", "/panel.js").addResourceLocations("classpath:/demo/")
+        registry.addResourceHandler("/panel.html", "/panel.js", "/panel.css").addResourceLocations("classpath:/demo/")
     }
 }
